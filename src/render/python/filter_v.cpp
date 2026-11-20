@@ -15,5 +15,6 @@ MI_PY_EXPORT(filter) {
         "si"_a, "mei"_a, "filter_flags"_a, D(bsdf_filter))
     .def("phase_filter",
         &phase_filter<Float, Spectrum>,
-        "si"_a, "mei"_a, "filter_flags"_a, D(phase_filter));
+        "si"_a, "mei"_a, "filter_flags"_a, "component"_a = 0,
+        D(phase_filter));
 }

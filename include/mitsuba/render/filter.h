@@ -133,12 +133,14 @@ dr::mask_t<Float> shape_filter(const SurfaceInteraction<Float, Spectrum> &si,
 /**
  * \brief Phase filter
  * Test that the interaction is a medium interaction and that the phase at
- * interaction has a filter type equal to Include.
+ * interaction has a filter type equal to Include. \c component selects the
+ * phase function of overlapping media.
  */
 template <typename Float, typename Spectrum>
 dr::mask_t<Float> phase_filter(const SurfaceInteraction<Float, Spectrum> &si,
                                const MediumInteraction<Float, Spectrum> &mei,
-                               dr::uint32_array_t<Float> filter_flags) {
+                               dr::uint32_array_t<Float> filter_flags,
+                               dr::uint32_array_t<Float> component = 0) {
     MI_IMPORT_TYPES(PhaseFunctionPtr)
 
     Mask valid = false, pass = true;
@@ -151,7 +153,8 @@ dr::mask_t<Float> phase_filter(const SurfaceInteraction<Float, Spectrum> &si,
         return true;
 
     if (dr::any_or<true>(include_filter)) {
-        PhaseFunctionPtr phase = mei.medium->phase_function();
+        PhaseFunctionPtr phase =
+            mei.medium->phase_function(mei, component, is_medium).first;
         pass &= phase->filter() == +FilterType::Include;
         valid = pass && include_filter;
     }

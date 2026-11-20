@@ -33,7 +33,7 @@ def test_accumulator_pbox(variant_scalar_rgb):
                 ),
                 "bsdf":{
                     "type":"diffuse",
-                    "reflectance":0.3,
+                    "reflectance":0.,
                 },
             },
             "emitter": {

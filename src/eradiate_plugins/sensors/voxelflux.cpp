@@ -185,9 +185,9 @@ public:
 
     void accumulate(
         const Ray3f &ray,
-        const SurfaceInteraction3f &si,
-        const MediumInteraction3f &mei,
-        Float /*tmax*/,
+        const SurfaceInteraction3f &/*si*/,
+        const MediumInteraction3f &/*mei*/,
+        Float tmax,
         Spectrum emitted,
         Spectrum throughput,
         ScalarFloat sample_scale,
@@ -203,9 +203,8 @@ public:
         Float maxt_box = dr::min(dr::maximum(t_bmin, t_bmax));
 
         // Offset the start distance so that it we can account the first voxel face.
-        Float maxt = dr::select(si.t < mei.t, si.t, mei.t);
         Float t_start = mint_box - math::RayEpsilon<Float>;
-        Float t_end = dr::minimum(maxt_box, maxt); 
+        Float t_end = dr::minimum(maxt_box, tmax);
         Float t = t_start;
         // TODO: Bounding by intersection is not correct, need to fix this.
 
@@ -263,7 +262,7 @@ public:
             [](const LoopState& ls) { return ls.active; },
             [this,
              ray,
-             maxt,
+             tmax,
              tstep,
              face_index,
              step_dir,
@@ -282,7 +281,7 @@ public:
             
             // Check if we are at the end of the ray
             dr::masked(t, active) += dt;
-            active &= (maxt - t) > 1e-6;
+            active &= (tmax - t) > 1e-6;
 
             auto mask = dr::abs(dtmax - dt) <= 1e-6;
             Log(Debug, "hired| dt: %f, t: %f, flux: %f ", dt, t, flux);

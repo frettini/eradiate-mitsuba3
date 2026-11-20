@@ -25,14 +25,14 @@ Particle tracer (:monosp:`paccumulator`)
 
  * - max_depth
    - |int|
-   - Specifies the longest path depth in the generated output image (where -1 
-     corresponds to :math:`\infty`). A value of 1 will only render directly 
-     visible light sources. 2 will lead to single-bounce (direct-only) 
+   - Specifies the longest path depth in the generated output image (where -1
+     corresponds to :math:`\infty`). A value of 1 will only render directly
+     visible light sources. 2 will lead to single-bounce (direct-only)
      illumination, and so on. (Default: -1)
 
  * - rr_depth
    - |int|
-   - Specifies the minimum path depth, after which the implementation will start 
+   - Specifies the minimum path depth, after which the implementation will start
      to use the *russian roulette* path termination criterion. (Default: 5)
 
  * - hide_emitters
@@ -41,15 +41,15 @@ Particle tracer (:monosp:`paccumulator`)
 
  * - samples_per_pass
    - |bool|
-   - If specified, divides the workload in successive passes with 
+   - If specified, divides the workload in successive passes with
      :paramtype:`samples_per_pass` samples per pixel.
 
  * - pbox_min, pbox_max
    - |cube|
-   - Bounding box minimum and maximum points that form the periodic boundary. 
-     When specified, rays generated within the box that exit from one of the 
-     lateral faces will re-enter from the opposing face. Only rays that exit 
-     from the top or bottom face will be terminated. Note that rays must be 
+   - Bounding box minimum and maximum points that form the periodic boundary.
+     When specified, rays generated within the box that exit from one of the
+     lateral faces will re-enter from the opposing face. Only rays that exit
+     from the top or bottom face will be terminated. Note that rays must be
      generated from within the box.
    - |exposed|
 
@@ -59,14 +59,23 @@ Particle tracer (:monosp:`paccumulator`)
      the sensor. (Default: False)
 
 This integrator traces rays starting from light sources and accumulates a value
-at each interaction. It only supports sensors that implement the function 
-accumulate. It also supports participating media and filtering.
+at each interaction. It only supports sensors that implement the function
+accumulate.
 
-Note that unlike sensor-based integrators such as :ref:`path <integrator-path>`, 
-it is not possible to divide the workload in image-space tiles. The 
-:paramtype:`samples_per_pass` parameter allows splitting work in successive 
-passes of the given sample count per pixel. It is particularly useful in 
+Supports participating media and their accelerated traversal with 3D
+extremum structures.
+
+Supports filtering of the accumulated values: BSDF, phase functions, and shape
+have filter flags that specify whether an interaction with them should be
+accumulated or not. This is paired with the min and max depths.
+
+Note that unlike sensor-based integrators such as :ref:`path <integrator-path>`,
+it is not possible to divide the workload in image-space tiles. The
+:paramtype:`samples_per_pass` parameter allows splitting work in successive
+passes of the given sample count per pixel. It is particularly useful in
 wavefront mode.
+
+Multiple channels simulation with participating media is not supported.
 
 .. tabs::
     .. code-tab::  xml
@@ -90,7 +99,7 @@ wavefront mode.
 
  */
 
- 
+
 template <typename Float, typename Spectrum>
 class VolumeIntegrator : public Integrator<Float, Spectrum> {
 public:
@@ -162,9 +171,9 @@ public:
 
         uint32_t n_passes = spp / spp_per_pass;
 
-        
-        size_t samples_per_pass = m_film_scale 
-                                ? (size_t) film_size_prod * (size_t) spp_per_pass 
+
+        size_t samples_per_pass = m_film_scale
+                                ? (size_t) film_size_prod * (size_t) spp_per_pass
                                 : (size_t) spp_per_pass;
 
         std::vector<std::string> aovs = aov_names();
@@ -185,7 +194,23 @@ public:
             return result;
         }
 
-        ScalarFloat sample_scale = m_film_scale 
+        /* Medium::sample_real_interaction only returns the weight of a whole
+           free flight. This weight is 1 up to the real collision for the hero
+           wavelength, and can be accounted for correctly for sensors that
+           accumulate along the path, but won't be correct for other channels.
+           Multiple channels with media are therefore not supported */
+        if constexpr (dr::size_v<UnpolarizedSpectrum> > 1) {
+            bool has_media = false;
+            for (const auto &shape : scene->shapes())
+                has_media |= shape->is_medium_transition();
+            for (const auto &emitter : scene->emitters())
+                has_media |= emitter->medium() != nullptr;
+            if (has_media)
+                Throw("Participating media are only supported in "
+                      "single-channel (mono) variants.");
+        }
+
+        ScalarFloat sample_scale = m_film_scale
                                 ? crop_size_prod / ScalarFloat(spp * film_size_prod)
                                 : 1 / ScalarFloat(spp);
 
@@ -204,7 +229,7 @@ public:
             // Split up all samples between threads
             size_t grain_size =
                 std::max(samples_per_pass / (4 * n_threads), (size_t) 1);
-            
+
             std::mutex mutex;
             ref<ProgressReporter> progress = new ProgressReporter("Rendering");
 
@@ -330,25 +355,25 @@ public:
         m_samples_per_pass = props.get<uint32_t>("samples_per_pass", (uint32_t) -1);
 
         m_film_scale = props.get<bool>("film_scale", false);
-    
+
         int rr_depth = props.get<int>("rr_depth", 5);
         if (rr_depth <= 0)
             Throw("\"rr_depth\" must be set to a value greater than zero!");
-        
+
         m_rr_depth = (uint32_t) rr_depth;
 
         int max_depth = props.get<int>("max_depth", -1);
         if (max_depth < 0 && max_depth != -1)
             Throw("\"max_depth\" must be set to -1 (infinite) or a value >= 0");
-        
+
         m_max_depth = (uint32_t) max_depth;
 
         // Minimum recorded value.
         int min_depth = props.get<int>("min_depth", 0);
-        
+
         if (min_depth < 0)
             m_min_depth = 0;
-        else 
+        else
             m_min_depth = (uint32_t) min_depth;
 
         if (m_min_depth > m_max_depth)
@@ -398,28 +423,13 @@ public:
                     EmitterPtr, BSDF, BSDFPtr, Shape, ShapePtr, Medium, MediumPtr,
                     PhaseFunctionContext)
 
-    ParticleAccumulatorIntegrator(const Properties &props) : Base(props) { 
-        
+    ParticleAccumulatorIntegrator(const Properties &props) : Base(props) {
+
          if (props.has_property("pbox_min") && props.has_property("pbox_max")){
             ScalarPoint3f bbox_min = props.get<ScalarPoint3f>("pbox_min");
             ScalarPoint3f bbox_max = props.get<ScalarPoint3f>("pbox_max");
             m_pbox = ScalarBoundingBox3f(bbox_min, bbox_max);
-            m_pbox_extents = m_pbox.extents();
-            ScalarAffineTransform4f pbox_to_world = 
-                ScalarAffineTransform4f::translate(m_pbox.center()) *
-                ScalarAffineTransform4f::scale(m_pbox.extents()*0.5f);
-
-            // Create the null bsdf which will be references in the periodic cube.
-            m_pbox_bsdf = PluginManager::instance()->create_object<BSDF>(Properties("null"));
-
-            // Create the box shape that fits the periodic box.
-            auto props = Properties("cube");
-            props.set_id("periodic_box");
-            props.set<std::string>("name", "periodic_box");
-            props.set("to_world", pbox_to_world);
-            props.set("bsdf", (Object *) m_pbox_bsdf.get());
-            m_pbox_shape = PluginManager::instance()->create_object<Shape>(props);
-        }        
+        }
     }
 
     void traverse(TraversalCallback *callback) override {
@@ -427,19 +437,6 @@ public:
         callback->put("min_depth", m_min_depth, +ParamFlags::NonDifferentiable);
         callback->put("max_depth", m_max_depth, +ParamFlags::NonDifferentiable);
     }
-
-    MI_INLINE
-    Float index_spectrum(const UnpolarizedSpectrum &spec, const UInt32 &idx) const {
-        Float m = spec[0];
-        if constexpr (is_rgb_v<Spectrum>) { // Handle RGB rendering
-            dr::masked(m, idx == 1u) = spec[1];
-            dr::masked(m, idx == 2u) = spec[2];
-        } else {
-            DRJIT_MARK_USED(idx);
-        }
-        return m;
-    }
-
 
     void sample(const Scene *scene, Sensor *sensor, Sampler *sampler, ScalarFloat sample_scale) const override {
         // Primary & further bounces illumination
@@ -487,19 +484,19 @@ public:
      */
     std::pair<Spectrum, Float>
     trace_light_ray(Ray3f ray, const Scene *scene, Sensor *sensor,
-                    Sampler *sampler, MediumPtr initial_medium, 
-                    Spectrum throughput, ScalarFloat sample_scale, 
+                    Sampler *sampler, MediumPtr initial_medium,
+                    Spectrum throughput, ScalarFloat sample_scale,
                     Mask active = true) const {
-        // @PONDER: currently the throughput includes both the weighted emitted 
+        // @PONDER: currently the throughput includes both the weighted emitted
         // radiance further weighted by the propability to sample the ray. We
-        // could decide to rename this to Le, and have throughput act like in 
-        // backward tracers, starting at one. This would have an impact on the 
+        // could decide to rename this to Le, and have throughput act like in
+        // backward tracers, starting at one. This would have an impact on the
         // Russian Roulette.
 
         // Tracks radiance scaling due to index of refraction changes
         Float eta(1.f);
         UInt32 depth = 0;
-        
+
         // Initialize medium variables
         MediumPtr medium = initial_medium;
         UInt32 channel = 0;
@@ -510,7 +507,7 @@ public:
 
         // Initialize periodic bound variables
         // Mask pbounds_valid = dr::neq(m_periodic_box, nullptr);
-        Mask pbounds_valid = m_pbox.valid() && (m_pbox_shape.get() != nullptr);
+        Mask pbounds_valid = m_pbox.valid();
         UInt32 max_periodic_iterations = 100; // TODO: include with depth?
         UInt32 periodic_count = 0;
 
@@ -541,7 +538,7 @@ public:
             ScalarFloat sample_scale;
             Sampler* sampler;
 
-            DRJIT_STRUCT(LoopState, active, depth, periodic_count, ray, \ 
+            DRJIT_STRUCT(LoopState, active, depth, periodic_count, ray, \
                 throughput, sensor, medium, eta, sample_scale, sampler)
         } ls = {
             active,
@@ -571,173 +568,124 @@ public:
             ScalarFloat& sample_scale = ls.sample_scale;
             Sampler* sampler = ls.sampler;
 
-            Log(Debug, "====== LOOP depth: %d ======", depth);
-            Log(Debug, "ray.o: %f", ray.o);
-            Log(Debug, "ray.d: %f", ray.d);
             Mask escaped_pbound = false, escaped_medium = false;
-            Mask act_null_scatter = false, act_medium_scatter = false;
 
             Mask active_medium = active && (medium != nullptr);
             Mask active_surface = active && !active_medium;
-            Log(Debug, "active_medium: %f, active_surface: %f", active_medium, active_surface);
-
-            // If the medium does not have a spectrally varying extinction,
-            // we can perform a few optimizations to speed up rendering
-            Mask is_spectral = active_medium;
-            Mask not_spectral = false;
-            if (dr::any_or<true>(active_medium)) {
-                is_spectral &= medium->has_spectral_extinction();
-                not_spectral = !is_spectral && active_medium;
-            }
 
             /* ------------------------ Interactions ------------------------ */
-            SurfaceInteraction3f si = 
-            scene->ray_intersect(ray, 
-                /* ray_flags = */ +RayFlags::All, 
+            // Surface interaction
+            SurfaceInteraction3f si =
+            scene->ray_intersect(ray,
+                /* ray_flags = */ +RayFlags::All,
                 /* coherent = */ depth == 0u,
                 active);
-            
-            if(dr::any_or<true>(pbounds_valid && active)) {
-                auto [intersect_pbox, tmin, tmax] = m_pbox.ray_intersect(ray);
-                
-                Vector3f step_dir = dr::select(ray.d > 0, -1.f, 1.f); // Flip normal to the inside
-                auto exit_face = dr::abs((ray(tmax+math::RayEpsilon<Float>) - m_pbox.center())) > m_pbox_extents * 0.5;
-                
-                // Initialize the pbox interaction 
-                SurfaceInteraction3f pbox_si;
-                pbox_si.t = tmax;
-                pbox_si.p = ray(pbox_si.t);
-                pbox_si.shape = m_pbox_shape.get();
-                pbox_si.wavelengths = ray.wavelengths;
-                pbox_si.n = dr::select(exit_face, step_dir, 0.f);
-                pbox_si.sh_frame = Frame3f(pbox_si.n);
-                pbox_si.wi = pbox_si.to_local(-ray.d);
 
-                // Only replace the interaction if it is closer to the scene interaction.
-                Mask replace_si = pbounds_valid && active && pbox_si.is_valid() && pbox_si.t < si.t;
-                dr::masked(si, replace_si) = pbox_si;
+            // Periodic box interaction
+            Float t_pbox = dr::Infinity<Float>;
+            dr::mask_t<Vector3f> exit_axis = false;
+
+            if (dr::any_or<true>(pbounds_valid && active)) {
+                auto [hit, tmin, tmax] = m_pbox.ray_intersect(ray);
+                dr::masked(t_pbox, pbounds_valid && active && hit) = tmax;
+
+                // Determine the exit axis, exact comparison is correct here.
+                Vector3f d_rcp = dr::rcp(ray.d);
+                Vector3f bound = dr::select(d_rcp >= 0, m_pbox.max, m_pbox.min);
+                Vector3f t_far = (bound - ray.o) * d_rcp;
+                exit_axis      = t_far == t_pbox;
+
+                escaped_pbound = active && t_pbox < si.t;
+                dr::masked(si, escaped_pbound) = dr::zeros<SurfaceInteraction3f>();
             }
-                
-            Float t = si.t;
 
+            dr::masked(ray.maxt, active) = dr::minimum(si.t, t_pbox);
+
+            // Medium interaction
             MediumInteraction3f mei = dr::zeros<MediumInteraction3f>();
+            UInt32 component = 0;
+            UnpolarizedSpectrum medium_weight(1.f);
+
             if (dr::any_or<true>(active_medium)) {
-                mei = medium->sample_interaction(ray, sampler->next_1d(active_medium), channel, active_medium);
-                Log(Debug, "sampled mei.t: %f", mei.t);
-                dr::masked(mei.t, active_medium && (si.t < mei.t)) = dr::Infinity<Float>;
-                dr::masked(t, active_medium && mei.t < si.t) = mei.t;
-                
-              
+                auto [ms, weight] = medium->sample_real_interaction(
+                    ray, sampler->next_1d(active_medium), channel,
+                    active_medium);
+                dr::masked(mei, active_medium)           = ms.mei;
+                dr::masked(component, active_medium)     = ms.component;
+                dr::masked(medium_weight, active_medium) = weight;
 
                 escaped_medium = active_medium && !mei.is_valid();
                 active_medium &= mei.is_valid();
-
-                Log(Debug, "escaped_medium: %f, active_medium: %f", escaped_medium, active_medium);
             }
-            Log(Debug, "si.t: %f, mei.t: %f, t: %f", si.t, mei.t, t);
-
+            escaped_pbound &= !mei.is_valid();
+            Float t = dr::minimum(ray.maxt, mei.t);
 
             /* ------------------------- Accumulate ------------------------- */
-            
+
             // Apply filtering
             Mask pass = active;
             // Null interaction are discarded, Periodic bounds have to be Null
             pass &= depth_filter(depth, UInt32(m_min_depth), UInt32(m_max_depth), sensor_filter);
             pass &= bsdf_filter(si, mei, sensor_filter);
             pass &= shape_filter(si, mei, sensor_filter);
-            pass &= phase_filter(si, mei, sensor_filter);
-
-            Log(Debug, "active: %d, filter: %d", active, pass);
+            pass &= phase_filter(si, mei, sensor_filter, component);
 
             // Accumulate the ray contribution, could be NEE or other strategies.
             sensor->accumulate(
-                ray, 
-                si, 
+                ray,
+                si,
                 mei,
                 /*tmax=*/t,
-                /*emitted=*/throughput, 
-                /*throughput=*/Spectrum(1.f), 
+                /*emitted=*/throughput,
+                /*throughput=*/Spectrum(1.f),
                 /*sample_scale=*/sample_scale,
-                /*filter=*/pass, 
+                /*filter=*/pass,
                 /*active=*/active);
 
+            // Apply the ssa weight after accumulating.
+            dr::masked(throughput, active_medium || escaped_medium) *= medium_weight;
 
-            dr::masked(depth, act_medium_scatter) += 1;
+            dr::masked(depth, active_medium) += 1;
             active &= depth < (uint32_t) m_max_depth;
-            act_medium_scatter &= active;
-
-            Log(Debug, "act_null_scatter: %d, act_medium_scatter: %d", act_null_scatter, act_medium_scatter);
+            active_medium &= active;
 
             // early exit
             if (dr::none_or<false>(active))
                 return;
 
-            /* ----------------- Scattering Event Selection ----------------- */
-            if (dr::any_or<true>(active_medium)) {
-                // putting this here doesnt feel right :((
-                if (dr::any_or<true>(is_spectral)) {
-                    auto [tr, free_flight_pdf] = medium->transmittance_eval_pdf(mei, si, is_spectral);
-                    Float tr_pdf = index_spectrum(free_flight_pdf, channel);
-                    dr::masked(throughput, is_spectral) *= dr::select(tr_pdf > 0.f, mei.combined_extinction*tr / tr_pdf, 0.f);
-                    Log(Debug, "Spectral | tr: %f, tr_pdf: %f, throughput: %f", tr, tr_pdf, throughput);
-                }
-                
-                // select scattering event
-                Mask null_scatter = sampler->next_1d(active_medium) >= index_spectrum(mei.sigma_t, channel) / index_spectrum(mei.combined_extinction, channel);
-                Log(Debug, "sigma_t: %f, sigma_maj: %f", mei.sigma_t, mei.combined_extinction);
-                
-                act_null_scatter |= null_scatter && active_medium;
-                act_medium_scatter |= !act_null_scatter && active_medium; 
-
-                // Null scattering: update throughput only for spectral cases
-                if (dr::any_or<true>(is_spectral && act_null_scatter)) {
-                    dr::masked(throughput, is_spectral && act_null_scatter) *=
-                        mei.sigma_n * index_spectrum(mei.combined_extinction, channel) /
-                        (index_spectrum(mei.sigma_n, channel)*mei.combined_extinction);
-                }
-                 
-            }
-            if (dr::any_or<true>(act_null_scatter)) {
-                dr::masked(ray.o, act_null_scatter) = mei.p;
-                // dr::masked(si.t, act_null_scatter) = si.t - mei.t; // useful when optmizing the ray intersections
-            }
-
-            if (dr::any_or<true>(act_medium_scatter)) {
-               
-                // Real scattering: update throughput
-                if (dr::any_or<true>(is_spectral)) {
-                    Spectrum mul = mei.sigma_s * index_spectrum(mei.combined_extinction, channel) / (index_spectrum(mei.sigma_t, channel)*mei.combined_extinction); 
-                    dr::masked(throughput, is_spectral && act_medium_scatter) *= mul;
-                    Log(Debug, "Spectral Scattering throughput mul: %f", mul);
-                }
-                if (dr::any_or<true>(not_spectral)) {
-                    Spectrum mul = mei.sigma_s / mei.sigma_t; 
-                    dr::masked(throughput, not_spectral && act_medium_scatter) *= mul;
-                    Log(Debug, "Non Spectral Scattering throughput mul: %f", mul);
-
-                }    
-            
             /* ----------------------- Phase sampling ----------------------- */
+            if (dr::any_or<true>(active_medium)) {
                 PhaseFunctionContext phase_ctx(sampler);
-                auto phase = mei.medium->phase_function();
+                auto [phase, phase_mei] = mei.medium->phase_function(
+                    mei, component, active_medium);
 
-                dr::masked(phase, !act_medium_scatter) = nullptr;
-                auto [wo, phase_weight, phase_pdf] = phase->sample(phase_ctx, mei,
-                    sampler->next_1d(act_medium_scatter),
-                    sampler->next_2d(act_medium_scatter),
-                    act_medium_scatter);
-                act_medium_scatter &= phase_pdf > 0.f;
+                auto [wo, phase_weight, phase_pdf] = phase->sample(phase_ctx, phase_mei,
+                    sampler->next_1d(active_medium),
+                    sampler->next_2d(active_medium),
+                    active_medium);
+                active_medium &= phase_pdf > 0.f;
 
-            /* ------------------- Update loop variables -------------------- */
-                Ray3f new_ray  = mei.spawn_ray(wo);
-                dr::masked(ray, act_medium_scatter) = new_ray;
-                dr::masked(throughput, act_medium_scatter) *= phase_weight;
+                dr::masked(ray, active_medium)        = mei.spawn_ray(wo);
+                dr::masked(throughput, active_medium) *= phase_weight;
+            }
+
+            /* ---------------------- Periodic boundary --------------------- */
+            // Guard against getting stuck, e.g. on a ray parallel to a face
+            periodic_count = dr::select(escaped_pbound, periodic_count + 1, 0);
+
+            if (dr::any_or<true>(escaped_pbound)) {
+                // Leaving through the top or bottom face terminates the path
+                active &= !(escaped_pbound && exit_axis.z());
+                active &= periodic_count < max_periodic_iterations;
+
+                // Re-enter through the opposite face(s), exact at edges and corners
+                Point3f o = dr::clip(ray(t_pbox), m_pbox.min, m_pbox.max);
+                dr::masked(o, exit_axis) = dr::select(ray.d > 0.f, m_pbox.min, m_pbox.max);
+                dr::masked(ray, escaped_pbound) = Ray3f(o, ray.d, ray.time, ray.wavelengths);
             }
 
             active_surface |= escaped_medium;
             active_surface &= si.is_valid();
-
-            Log(Debug, "active_surface: %d", active_surface);
 
             if (dr::any_or<true>(active_surface)) {
             /* ----------------------- BSDF sampling ------------------------ */
@@ -746,64 +694,37 @@ public:
                 // Sample BSDF * cos(theta).
                 BSDFContext ctx(TransportMode::Importance);
                 auto [bs, bsdf_val] =
-                    bsdf->sample(ctx, si, sampler->next_1d(active),
-                                sampler->next_2d(active), active);
+                    bsdf->sample(ctx, si, sampler->next_1d(active_surface),
+                                sampler->next_2d(active_surface), active_surface);
 
                 // Using geometric normals (wo points to the camera)
                 Float wi_dot_geo_n = dr::dot(si.n, -ray.d),
                     wo_dot_geo_n = dr::dot(si.n, si.to_world(bs.wo));
-                Log(Debug, "wi_dot_geo: %f, wo_dot_geo: %f", wi_dot_geo_n, wo_dot_geo_n);
-                Log(Debug, "si.n: %f, ray.d: %f, si.to_world(bs.wo)", wi_dot_geo_n, wo_dot_geo_n);
+
                 // Prevent light leaks due to shading normals
-                active &= (wi_dot_geo_n * Frame3f::cos_theta(si.wi) > 0.f) &&
-                        (wo_dot_geo_n * Frame3f::cos_theta(bs.wo) > 0.f);
+                active &= !active_surface ||
+                          ((wi_dot_geo_n * Frame3f::cos_theta(si.wi) > 0.f) &&
+                           (wo_dot_geo_n * Frame3f::cos_theta(bs.wo) > 0.f));
 
                 // Adjoint BSDF for shading normals -- [Veach, p. 155]
                 Float correction = dr::abs((Frame3f::cos_theta(si.wi) * wo_dot_geo_n) /
                                         (Frame3f::cos_theta(bs.wo) * wi_dot_geo_n));
 
             /* ------------------- Update loop variables -------------------- */
-                
+
                 dr::masked(throughput, active_surface) *= bsdf_val * correction;
                 dr::masked(eta, active_surface) *= bs.eta;
-                Log(Debug, "throughput: %d, bsdf_val: %d, correction: %d", throughput, bsdf_val, correction);
-                
+
                 Mask non_null_bsdf = active_surface && !has_flag(bs.sampled_type, BSDFFlags::Null);
                 dr::masked(depth, non_null_bsdf) += 1;
-                
+
             /* ------------------------- Ray Update ------------------------- */
-                // Spawn ray for next iteration
-                escaped_pbound = pbounds_valid && active_surface && m_pbox_shape.get() == si.shape;
-                
-                // In the case of not escaping pbound, update using BSDF sample
-                dr::masked(ray, !escaped_pbound) = si.spawn_ray(si.to_world(bs.wo));
-                
-                // Update ray and active mask 
-                if(dr::any_or<true>(escaped_pbound)){
-                    // Mark any rays that exist pbounds by the top or bottom as inactive.
-                    Point3f pbox_si = ray(t + math::RayEpsilon<Float>);
-                    active &= !(escaped_pbound && (pbox_si.z() <= m_pbox.min.z() || pbox_si.z() >= m_pbox.max.z()));
+                dr::masked(ray, active_surface) = si.spawn_ray(si.to_world(bs.wo));
 
-                    // add safeguards in case we get stuck in an infinite loop
-                    periodic_count = dr::select(escaped_pbound, periodic_count + 1, 0);
-                    active &= periodic_count < max_periodic_iterations;
-
-                    // apply modulo of the offset on the ray origin
-                    Vector3f offset = pbox_si - m_pbox.min;
-                    Vector3f wrapped_offset = offset - dr::floor(offset / m_pbox_extents) * m_pbox_extents;
-                    dr::masked(ray.o, escaped_pbound) = wrapped_offset + m_pbox.min;
-                    
-                    Log(Debug, "offset: %d, wrapped_offset: %d", offset, wrapped_offset);
-                    Log(Debug, "ray: %d", ray.o);
-                }
-                
-                Log(Debug, "spawned ray.o: %d, ray.d: %d", ray.o, ray.d);
-                
                 Mask has_medium_trans                = active_surface && si.is_medium_transition();
                 dr::masked(medium, has_medium_trans) = si.target_medium(ray.d);
-                
             }
-        
+
             /* --------------------- Stopping criterion --------------------- */
             // Russian Roulette
             Mask use_rr = depth > m_rr_depth && !escaped_pbound;
@@ -812,11 +733,10 @@ public:
                 dr::masked(active, use_rr) &= sampler->next_1d(active) < q;
                 dr::masked(throughput, use_rr) *= dr::rcp(q);
             }
-            
+
             active &= dr::any(unpolarized_spectrum(throughput) != 0.f);
-            active &= (active_surface | active_medium);
+            active &= (active_surface | active_medium | escaped_pbound);
             active &= depth < (uint32_t) m_max_depth;
-            Log(Debug, "throughput: %d, use_rr: %d, active: %d", throughput, use_rr, active);
         },
         "Accumulator Integrator");
 
@@ -832,18 +752,14 @@ public:
                            "  max_depth = %i,\n"
                            "  rr_depth = %i\n"
                            "  periodic_box = %d\n"
-                           "  periodic_box_shape = %d"
                            "]",
-                           m_min_depth, m_max_depth, m_rr_depth, m_pbox, m_pbox_shape
+                           m_min_depth, m_max_depth, m_rr_depth, m_pbox
                         );
     }
 
     MI_DECLARE_CLASS(ParticleAccumulatorIntegrator)
 protected:
-    ref<BSDF> m_pbox_bsdf;
-    ref<Shape> m_pbox_shape;
     ScalarBoundingBox3f m_pbox;
-    ScalarVector3f m_pbox_extents;
 
     MI_TRAVERSE_CB(Base, m_min_depth, m_max_depth)
 };
