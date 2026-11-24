@@ -95,6 +95,32 @@ def test_closed_box(variant_scalar_rgb):
     assert np.allclose(res.numpy().squeeze(), np.cos(np.deg2rad(45)))
 
 
+def test_closed_box_sampled_weights(variant_scalar_rgb):
+    # roughplastic sample weights vary per sample (and can exceed 1), but the
+    # absorption of each path telescopes to emitted - escaped = 1.
+    scene = mi.load_dict(
+        {
+            "type": "scene",
+            "sensor": sensor_dict(),
+            "integrator": {"type": "paccumulator", "max_depth": 1000, "rr_depth": 1000},
+            "surface": {
+                "type": "cube",
+                "flip_normals": True,
+                "bsdf": {"type": "roughplastic", "diffuse_reflectance": 0.5},
+            },
+            "light": {
+                "type": "directionalperiodic",
+                "pbox_min": [-0.5, -0.5, 0],
+                "pbox_max": [0.5, 0.5, 0.1],
+                "irradiance": 1.0,
+                "direction": [0.0, 0.0, -1],
+            },
+        }
+    )
+    res = mi.render(scene, spp=4)
+    assert np.allclose(res.numpy().squeeze(), 1.0)
+
+
 def test_absorbed_voxels(variant_scalar_rgb):
     scene = mi.load_dict({
         "type": "scene",

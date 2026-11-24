@@ -69,7 +69,7 @@ public:
                   "placed in the scene.");
         }
 
-        if(props.has_property("bbox_min") && props.has_property("bbox_min")){
+        if(props.has_property("bbox_min") && props.has_property("bbox_max")){
             ScalarPoint3f bbox_min = props.get<ScalarPoint3f>("bbox_min");
             ScalarPoint3f bbox_max = props.get<ScalarPoint3f>("bbox_max");
             m_bbox = ScalarBoundingBox3f(bbox_min, bbox_max);
@@ -110,18 +110,16 @@ public:
     ScalarBoundingBox3f bbox() const override { return ScalarBoundingBox3f(); }
 
     void accumulate(
-        const Ray3f &/*ray*/,
+        const Ray3f &/*segment*/,
         const SurfaceInteraction3f &si,
         const MediumInteraction3f &mei,
-        Float /*tmax*/,
-        Spectrum /*emitted*/,
-        Spectrum /*throughput*/,
+        const Spectrum &/*throughput*/,
+        const Spectrum &/*throughput_out*/,
         ScalarFloat sample_scale,
-        Mask filter = true,
         Mask active = true
     ) override {
-        
-        Mask accumulate = active && filter && (si.is_valid() || mei.is_valid());
+
+        Mask accumulate = active && (si.is_valid() || mei.is_valid());
 
         if (dr::any_or<true>(accumulate)) {
             
@@ -132,9 +130,9 @@ public:
             // since we cannot control which axis is reduced yet.
             accumulate &= dr::all(current_voxel >= 0) && dr::all(current_voxel < m_grid_res);
             // Float current_voxel_flat = current_voxel.x() 
-            Float current_voxel_flat = current_voxel.z()
-                                       + current_voxel.y() * m_grid_res.z()
-                                       + current_voxel.x() * m_grid_res.z() * m_grid_res.y();
+            UInt32 current_voxel_flat = current_voxel.z()
+                                        + current_voxel.y() * m_grid_res.z()
+                                        + current_voxel.x() * m_grid_res.z() * m_grid_res.y();
             
             Float result = m_apply_sample_scale ? Float(1.f)*sample_scale : Float(1.f); 
             m_film->write_tensor(result, current_voxel_flat, accumulate);

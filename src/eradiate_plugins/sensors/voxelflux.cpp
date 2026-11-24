@@ -32,7 +32,7 @@ VoxelFlux sensor (:monosp:`voxelflux`)
      bounding box. Film resolution is set to the number of voxels in the bounding box.
    - —
 
- * - resx, resy, resz
+ * - res_x, res_y, res_z
    - |int|
    - Number of voxels per dimension. Note that setting any of those parameters 
     will overwrite the film plugin passed to this sensor. (Default: 1, 1, 1)
@@ -187,146 +187,83 @@ public:
         const Ray3f &ray,
         const SurfaceInteraction3f &/*si*/,
         const MediumInteraction3f &/*mei*/,
-        Float tmax,
-        Spectrum emitted,
-        Spectrum throughput,
+        const Spectrum &throughput,
+        const Spectrum &/*throughput_out*/,
         ScalarFloat sample_scale,
-        Mask filter = true,
         Mask active = true
     ) override {
-        
+        Float tmax = ray.maxt;
+
         // Find intersection with the bounding box of the volume grid
-        Vector3f t_bmin = (m_bbox.min - ray.o) / ray.d;
-        Vector3f t_bmax = (m_bbox.max - ray.o) / ray.d;
+        auto [hit, t_enter, t_exit] = m_bbox.ray_intersect(ray);
+        active &= hit && t_exit >= 0.f;
 
-        Float mint_box = dr::maximum(dr::max(dr::minimum(t_bmin, t_bmax)), 0.f);
-        Float maxt_box = dr::min(dr::maximum(t_bmin, t_bmax));
+        Vector3f d_rcp = dr::rcp(ray.d);
+        Vector3i step = dr::select(ray.d > 0.f, 1, -1);
+        Vector3f t_step = dr::abs(m_voxel_size * d_rcp);
 
-        // Offset the start distance so that it we can account the first voxel face.
-        Float t_start = mint_box - math::RayEpsilon<Float>;
-        Float t_end = dr::minimum(maxt_box, tmax);
-        Float t = t_start;
-        // TODO: Bounding by intersection is not correct, need to fix this.
+        Point3f p = ray(dr::maximum(t_enter, 0.f));
+        Vector3i voxel = dr::clip(Vector3i(dr::floor((p - m_bbox.min) / m_voxel_size)),
+                                  0, m_grid_res - 1);
 
-        active &= dr::isfinite(t_start) && dr::isfinite(t_end) && (t_start < t_end);
+        Vector3f face = m_bbox.min + (voxel + dr::select(ray.d > 0.f, 1, 0)) * m_voxel_size;
+        Vector3f t_next = dr::select(ray.d != 0.f, (face - ray.o) * d_rcp, dr::Infinity<Float>);
 
-        Point3f grid_start = ray(t_start);
-        Point3f grid_end = ray(t_end);
+        // Start one voxel before the entry face
+        Vector3f t_near = (dr::select(d_rcp >= 0.f, m_bbox.min, m_bbox.max) - ray.o) * d_rcp;
+        auto entry = t_enter >= 0.f && t_near == t_enter;
+        dr::masked(voxel, entry) = dr::select(ray.d > 0.f, -1, m_grid_res);
+        dr::masked(t_next, entry) = t_enter;
 
-        Vector3i step_dir = dr::select(ray.d > 0, 1, -1); // Vector3f?
-
-        // voxel 3d index for start and end
-        Vector3i start_voxel = dr::clip((dr::floor((grid_start - m_bbox.min) / m_voxel_size)), -1, m_grid_res);
-        Vector3i  end_voxel = dr::clip(((grid_end - m_bbox.min) / m_voxel_size), 0, m_grid_res - 1);
-
-        // Distance along th ray to the next voxel boundary
-        Vector3f next_voxel_pos = m_bbox.min + (start_voxel + step_dir) * m_voxel_size;
-
-        // If the ray has negative directions, we need to hit the left of the current
-        // voxel, not the next one /!\ This is slightly different than the reference
-        // algorithm, where they jump to the next cell instead of modifying the
-        // boundary, but it should be equivalent.
-        next_voxel_pos += dr::select(ray.d < 0, m_voxel_size, 0);
-
-        auto is_valid_dir = dr::abs(ray.d) > 1e-8; // Avoid division by zero (horizontal slope)
-        Vector3f dtmax = dr::select(is_valid_dir, (next_voxel_pos - grid_start) / ray.d, dr::Infinity<Float>);
-        dr::masked(dtmax, dtmax < 0) = dr::Infinity<Float>;
-        Vector3f tstep = dr::select(is_valid_dir, m_voxel_size / ray.d * step_dir, dr::Infinity<Float>); 
-
-        Vector3i current_voxel = start_voxel;
-        Float remaining_dist = t_end - t_start;
-        
-        const ScalarVector3i face_index(0,1,2);
-
-
-        Spectrum flux = emitted * throughput;
-        flux *= m_apply_sample_scale ? sample_scale : Spectrum(1.f); 
+        Spectrum flux = throughput;
+        flux *= m_apply_sample_scale ? sample_scale : Spectrum(1.f);
 
         struct LoopState {
             Mask active;
-            Float t;
-            Vector3f dtmax;
-            Float remaining_dist;
-            Vector3i current_voxel;
+            Vector3i voxel;
+            Vector3f t_next;
 
-            DRJIT_STRUCT(LoopState, active, t, dtmax, remaining_dist, current_voxel)
-        } ls = {
-            active,
-            t,
-            dtmax,
-            remaining_dist,
-            current_voxel,
-        };
+            DRJIT_STRUCT(LoopState, active, voxel, t_next)
+        } ls = { active, voxel, t_next };
 
         dr::tie(ls) = dr::while_loop(dr::make_tuple(ls),
             [](const LoopState& ls) { return ls.active; },
-            [this,
-             ray,
-             tmax,
-             tstep,
-             face_index,
-             step_dir,
-             flux,
-             end_voxel,
-             filter](LoopState& ls) {
+            [this, ray, tmax, t_exit, t_step, step, flux](LoopState& ls) {
 
             Mask& active = ls.active;
-            Float& t = ls.t;
-            Vector3f& dtmax = ls.dtmax;
-            Float& remaining_dist = ls.remaining_dist;
-            Vector3i& current_voxel = ls.current_voxel;
+            Vector3i& voxel = ls.voxel;
+            Vector3f& t_next = ls.t_next;
 
-            Float dt = dr::minimum(dr::min(dtmax), remaining_dist);
-            dr::masked(remaining_dist, active) -= dt;
-            
-            // Check if we are at the end of the ray
-            dr::masked(t, active) += dt;
-            active &= (tmax - t) > 1e-6;
+            Float t_cross = dr::min(t_next);
+            auto crossed = t_next == t_cross;
+            Vector3i next_voxel = voxel + dr::select(crossed, step, 0);
+            Mask leaving = !dr::all(next_voxel >= 0 && next_voxel < m_grid_res);
 
-            auto mask = dr::abs(dtmax - dt) <= 1e-6;
-            Log(Debug, "hired| dt: %f, t: %f, flux: %f ", dt, t, flux);
-            Log(Debug, "drool| current_voxel: %f ", current_voxel);
-            //----------------------------------------
-            // Retrieve the face and direction indices used to access the film
-            for( size_t i = 0 ; i < 3; ++i) {
-                Mask active_step = mask[i];
-                UInt32 f = dr::select(active_step , face_index[i], 0);
-                UInt32 d = dr::maximum(dr::select(active_step , step_dir[i], 0),0);
-                Vector3i current_face = current_voxel;
-                current_face[i] = dr::select(active_step && (step_dir[i] > 0), current_voxel[i] + 1, current_voxel[i]);
-                Log(Debug, "rules| current_face: %f, f: %f, d: %f ", current_face, f, d);
-                UInt32 current_voxel_flat = current_face.z()
-                                       + current_face.y() * m_stride_y
-                                       + current_face.x() * m_stride_x
-                                       + f * m_stride_f
-                                       + d * m_stride_d;
-                // UInt32 current_voxel_flat = current_face.z() * m_stride_z
-                //                        + current_face.y() * m_stride_y
-                //                        + current_face.x() * m_stride_x
-                //                        + f * m_stride_f
-                //                        + d * m_stride_d;
-                // ====== Write to film ======
-                if constexpr (!is_polarized_v<Spectrum>){
-                    Log(Debug, "groom| current_voxel_flat: %f, active_step: %f ", current_voxel_flat, active_step);
-                    Float cos_theta = dr::select(active_step, dr::abs(ray.d[i]), 1.);
-                    m_film->write_tensor(
-                        dr::select(m_surface_flux, flux[0]*cos_theta, flux[0]), 
-                        current_voxel_flat, 
-                        active_step && filter
-                    );
+            // The grid exit is taken from the box intersection, not the
+            // accumulated steps, so it matches a segment ending on it.
+            active &= dr::select(leaving, t_exit, t_cross) <= tmax;
+            crossed &= active;
+
+            for (size_t i = 0; i < 3; ++i) {
+                Vector3i face_idx = voxel;
+                face_idx[i] += dr::select(step[i] > 0, 1, 0);
+                UInt32 index = face_idx.z()
+                               + face_idx.y() * m_stride_y
+                               + face_idx.x() * m_stride_x
+                               + UInt32(i) * m_stride_f
+                               + dr::select(step[i] > 0, 1u, 0u) * m_stride_d;
+
+                if constexpr (!is_polarized_v<Spectrum>) {
+                    Float value = m_surface_flux ? flux[0] * dr::abs(ray.d[i]) : flux[0];
+                    m_film->write_tensor(value, index, crossed[i]);
+                } else {
+                    DRJIT_MARK_USED(index);
                 }
-                
             }
-            active &= dr::any(end_voxel != current_voxel) && (remaining_dist > 1e-6);
-            
-            // Update the voxel index by stepping in the axis closest to the current point.
-            dtmax = dr::select(mask, tstep, dtmax - dt);
-            Vector3i voxel_update = dr::select(mask, step_dir, 0);
-            dr::masked(current_voxel, active) += voxel_update;
-            Log(Debug, "beard| voxel_update: %f, current_voxel: %f, active: %f ", voxel_update, current_voxel, active);
-            // @Ponder: I'm unsure this would have the intended effect in vectorized mode
-            // since we cannot control which axis is reduced yet.
-            active &= dr::all(current_voxel >= 0) && dr::all(current_voxel < m_grid_res);
+
+            dr::masked(t_next, crossed) += t_step;
+            dr::masked(voxel, active) = next_voxel;
+            active &= !leaving;
         },
         "DDA");
     };

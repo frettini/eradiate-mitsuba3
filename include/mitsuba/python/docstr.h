@@ -9775,11 +9775,15 @@ static const char *__doc_mitsuba_SensorFilterFlags_Surface = R"doc()doc";
 static const char *__doc_mitsuba_Sensor_Sensor = R"doc(This is both a class and the base of various Mitsuba plugins)doc";
 
 static const char *__doc_mitsuba_Sensor_accumulate =
-R"doc(Accumulate emitted and throughput values to the film given the
-integrator current state.
+R"doc(Accumulate one path segment and the event that ends it.
 
-Parameter ``ray``:
-    Current ray traversing the scene.
+A segment is a free flight from ``segment.o`` to ``segment.maxt``. It
+ends with at most one event: a medium interaction (``mei`` valid), a
+surface interaction (``si`` valid and ``si.t < mei.t``), or none
+(periodic boundary crossing or escape).
+
+Parameter ``segment``:
+    Ray of the segment, ``segment.maxt`` is the distance to its end.
 
 Parameter ``si``:
     Surface interaction. Note that it is not necessarily valid.
@@ -9787,24 +9791,20 @@ Parameter ``si``:
 Parameter ``mei``:
     Medium interaction. Note that it is not necessarily valid.
 
-Parameter ``tmax``:
-    Maximum ray distance. This is equivalent to min(si.t, mei.t).
-
-Parameter ``emitted``:
-    The radiance emitted by the source.
-
 Parameter ``throughput``:
-    The throughput carried by the sample.
+    Throughput carried along the segment and arriving at the event.
+
+Parameter ``throughput_out``:
+    Throughput leaving the event. Equal to ``throughput`` when there is
+    no event, so ``throughput - throughput_out`` is what the event
+    absorbed.
 
 Parameter ``sample_scale``:
     Factor that accounts for the number of samples taken.
 
-Parameter ``filter``:
-    Indicates whether this sample passes the filters and should be
-    accumulated. Note, sensors can define sensor filter flags to
-    determine which filter affects it.
-
-Parameter ``active``:)doc";
+Parameter ``active``:
+    Lanes to accumulate, the integrator's sensor filters are already
+    applied.)doc";
 
 static const char *__doc_mitsuba_Sensor_class_name = R"doc()doc";
 

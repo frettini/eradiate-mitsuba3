@@ -618,56 +618,23 @@ public:
                 active_medium &= mei.is_valid();
             }
             escaped_pbound &= !mei.is_valid();
-            Float t = dr::minimum(ray.maxt, mei.t);
 
-            /* ------------------------- Accumulate ------------------------- */
+            // Free-flight weight, 1 in mono, the only variant with media.
+            dr::masked(throughput, escaped_medium) *= medium_weight;
 
-            // Apply filtering
+            /* ------------------- Segment and Filtering -------------------- */
+            // Make copies of the input ray and throughput to pass to the Accumulator
+            Ray3f segment = ray;
+            segment.maxt = dr::minimum(ray.maxt, mei.t);
+            Spectrum throughput_in = throughput;
+
+            // Apply filtering, before the event updates depth
             Mask pass = active;
             // Null interaction are discarded, Periodic bounds have to be Null
             pass &= depth_filter(depth, UInt32(m_min_depth), UInt32(m_max_depth), sensor_filter);
             pass &= bsdf_filter(si, mei, sensor_filter);
             pass &= shape_filter(si, mei, sensor_filter);
             pass &= phase_filter(si, mei, sensor_filter, component);
-
-            // Accumulate the ray contribution, could be NEE or other strategies.
-            sensor->accumulate(
-                ray,
-                si,
-                mei,
-                /*tmax=*/t,
-                /*emitted=*/throughput,
-                /*throughput=*/Spectrum(1.f),
-                /*sample_scale=*/sample_scale,
-                /*filter=*/pass,
-                /*active=*/active);
-
-            // Apply the ssa weight after accumulating.
-            dr::masked(throughput, active_medium || escaped_medium) *= medium_weight;
-
-            dr::masked(depth, active_medium) += 1;
-            active &= depth < (uint32_t) m_max_depth;
-            active_medium &= active;
-
-            // early exit
-            if (dr::none_or<false>(active))
-                return;
-
-            /* ----------------------- Phase sampling ----------------------- */
-            if (dr::any_or<true>(active_medium)) {
-                PhaseFunctionContext phase_ctx(sampler);
-                auto [phase, phase_mei] = mei.medium->phase_function(
-                    mei, component, active_medium);
-
-                auto [wo, phase_weight, phase_pdf] = phase->sample(phase_ctx, phase_mei,
-                    sampler->next_1d(active_medium),
-                    sampler->next_2d(active_medium),
-                    active_medium);
-                active_medium &= phase_pdf > 0.f;
-
-                dr::masked(ray, active_medium)        = mei.spawn_ray(wo);
-                dr::masked(throughput, active_medium) *= phase_weight;
-            }
 
             /* ---------------------- Periodic boundary --------------------- */
             // Guard against getting stuck, e.g. on a ray parallel to a face
@@ -686,6 +653,30 @@ public:
 
             active_surface |= escaped_medium;
             active_surface &= si.is_valid();
+
+            /* ----------------------- Medium event ------------------------- */
+            // Single scattering albedo, the absorption part of the event.
+            dr::masked(throughput, active_medium) *= medium_weight;
+
+            dr::masked(depth, active_medium) += 1;
+            active &= depth < (uint32_t) m_max_depth;
+            active_medium &= active;
+
+            /* ----------------------- Phase sampling ----------------------- */
+            if (dr::any_or<true>(active_medium)) {
+                PhaseFunctionContext phase_ctx(sampler);
+                auto [phase, phase_mei] = mei.medium->phase_function(
+                    mei, component, active_medium);
+
+                auto [wo, phase_weight, phase_pdf] = phase->sample(phase_ctx, phase_mei,
+                    sampler->next_1d(active_medium),
+                    sampler->next_2d(active_medium),
+                    active_medium);
+                active_medium &= phase_pdf > 0.f;
+
+                dr::masked(ray, active_medium)        = mei.spawn_ray(wo);
+                dr::masked(throughput, active_medium) *= phase_weight;
+            }
 
             if (dr::any_or<true>(active_surface)) {
             /* ----------------------- BSDF sampling ------------------------ */
@@ -724,6 +715,13 @@ public:
                 Mask has_medium_trans                = active_surface && si.is_medium_transition();
                 dr::masked(medium, has_medium_trans) = si.target_medium(ray.d);
             }
+
+            /* ------------------------- Accumulate ------------------------- */
+            // After the event and before Russian roulette.
+            // Guarded by pass instead of active ensures that the correct events
+            // are accounted for.
+            sensor->accumulate(segment, si, mei, throughput_in, throughput,
+                               sample_scale, pass);
 
             /* --------------------- Stopping criterion --------------------- */
             // Russian Roulette

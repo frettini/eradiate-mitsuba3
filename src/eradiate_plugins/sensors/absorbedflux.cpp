@@ -35,7 +35,10 @@ Absorbedflux sensor (:monosp:`absorbedflux`)
 
 This sensor plugin measures the flux absorbed by surface interactions in a voxel 
 grid. The number of voxels is defined by the film resolution and the bounding 
-box by `bbox_min` and `bbox_max`.
+box by `bbox_min` and `bbox_max`. Is compatible with any surfaces, but BSDF with 
+sampling strategies not proportional to the cosine weighted BSDF might produce 
+negative values, in which case more samples are required to get a proper 
+estimate.
 
 .. tabs::
     .. code-tab::  xml
@@ -70,7 +73,7 @@ public:
                   "placed in the scene.");
         }
 
-        if(props.has_property("bbox_min") && props.has_property("bbox_min")){
+        if(props.has_property("bbox_min") && props.has_property("bbox_max")){
             ScalarPoint3f bbox_min = props.get<ScalarPoint3f>("bbox_min");
             ScalarPoint3f bbox_max = props.get<ScalarPoint3f>("bbox_max");
             m_bbox = ScalarBoundingBox3f(bbox_min, bbox_max);
@@ -111,18 +114,17 @@ public:
     ScalarBoundingBox3f bbox() const override { return ScalarBoundingBox3f(); }
 
     void accumulate(
-        const Ray3f &/*ray*/,
+        const Ray3f &/*segment*/,
         const SurfaceInteraction3f &si,
-        const MediumInteraction3f &/*mei*/,
-        Float /*tmax*/,
-        Spectrum emitted,
-        Spectrum throughput,
+        const MediumInteraction3f &mei,
+        const Spectrum &throughput,
+        const Spectrum &throughput_out,
         ScalarFloat sample_scale,
-        Mask filter = true,
         Mask active = true
     ) override {
-           
-        Mask accumulate = active && filter && si.is_valid();
+
+        // Only surface events: the segment may end on a medium interaction first
+        Mask accumulate = active && si.is_valid() && si.t < mei.t;
     
         if (dr::any_or<true>(accumulate)) {
             // Calculate index of current voxel from the interaction point
@@ -135,18 +137,14 @@ public:
                                        + current_voxel.y() * m_grid_res.z()
                                        + current_voxel.x() * m_grid_res.z() * m_grid_res.y();
 
-            // Calculate absorption at intersection point
-            BSDFPtr bsdf = si.bsdf();
-            BSDFContext ctx;
-            
-            Spectrum absorption = 1.0f - bsdf->eval_hdrf(ctx, si, active);
-            // Calculated the resulting absorbed flux
-            Spectrum result = emitted * throughput * absorption;
+            // Should be unbiased and can reduce variance if multiple subsequent 
+            // interactions happen in the same voxel. Can be negative for 
+            // BSDF with peaked lobes.
+            UnpolarizedSpectrum result = unpolarized_spectrum(throughput) -
+                                         unpolarized_spectrum(throughput_out);
 
-            result *= m_apply_sample_scale ? sample_scale : Float(1.f); 
-            if constexpr (!is_polarized_v<Spectrum>){
-                m_film->write_tensor(result[0], current_voxel_flat, accumulate);
-            }
+            result *= m_apply_sample_scale ? sample_scale : Float(1.f);
+            m_film->write_tensor(result[0], current_voxel_flat, accumulate);
         }
     };
 
