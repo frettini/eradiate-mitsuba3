@@ -7,6 +7,12 @@
 import os
 import re
 
+ACCUMULATOR_ORDERING = [
+    "count",
+    "absorbedflux",
+    "voxelflux",
+]
+
 BSDF_ORDERING = [
     "bilambertian",
     "hapke",
@@ -34,6 +40,7 @@ EXTREMUM_ORDERING = [
 
 INTEGRATOR_ORDERING = [
     "eovolpath",
+    "paccumulator",
 ]
 
 MEDIA_ORDERING = [
@@ -54,6 +61,7 @@ SENSOR_ORDERING = [
     "mpdistant",
     "mradiancemeter",
     "distantflux",
+    "nullsensor",
 ]
 
 SHAPE_ORDERING = [
@@ -165,6 +173,7 @@ def generate(build_dir):
     os.chdir(os.path.dirname(os.path.abspath(__file__)))
 
     sections = [
+        ("accumulators", ACCUMULATOR_ORDERING),
         ("bsdfs", BSDF_ORDERING),
         ("emitters", EMITTER_ORDERING),
         ("extrema", EXTREMUM_ORDERING),

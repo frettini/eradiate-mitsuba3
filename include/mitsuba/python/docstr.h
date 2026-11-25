@@ -531,6 +531,106 @@ static const char *__doc_mi_float4_y = R"doc()doc";
 
 static const char *__doc_mi_float4_z = R"doc()doc";
 
+static const char *__doc_mitsuba_Accumulator =
+R"doc(Abstract base class for accumulators.
+
+An accumulator records a quantity along the light paths into its
+tensor. The integrator calls accumulate once per path segment; develop
+returns the result normalised by the number of paths.
+
+Accumulators are called on scalar pointers only (no vcall).)doc";
+
+static const char *__doc_mitsuba_Accumulator_2 = R"doc()doc";
+
+static const char *__doc_mitsuba_Accumulator_3 = R"doc()doc";
+
+static const char *__doc_mitsuba_Accumulator_4 = R"doc()doc";
+
+static const char *__doc_mitsuba_Accumulator_5 = R"doc()doc";
+
+static const char *__doc_mitsuba_Accumulator_6 = R"doc()doc";
+
+static const char *__doc_mitsuba_Accumulator_7 = R"doc()doc";
+
+static const char *__doc_mitsuba_Accumulator_8 = R"doc()doc";
+
+static const char *__doc_mitsuba_Accumulator_9 = R"doc()doc";
+
+static const char *__doc_mitsuba_Accumulator_10 = R"doc()doc";
+
+static const char *__doc_mitsuba_AccumulatorFlags = R"doc(Accumulator properties.)doc";
+
+static const char *__doc_mitsuba_AccumulatorFlags_Empty = R"doc()doc";
+
+static const char *__doc_mitsuba_AccumulatorFlags_Event =
+R"doc(Records the event ending a segment (filter state after the event).
+Exclusive to ``Segment``.)doc";
+
+static const char *__doc_mitsuba_AccumulatorFlags_Segment =
+R"doc(Records the segment (filter state before its end event). Exclusive to
+``Event``.)doc";
+
+static const char *__doc_mitsuba_Accumulator_Accumulator = R"doc()doc";
+
+static const char *__doc_mitsuba_Accumulator_accumulate =
+R"doc(Record one path event.
+
+Parameter ``ev``:
+    The path segment and its end event.
+
+Parameter ``weight``:
+    Weight of the NEE connection to a sensor, 1 when the event is not
+    connected to a sensor.
+
+Parameter ``active``:
+    Lanes to accumulate.)doc";
+
+static const char *__doc_mitsuba_Accumulator_add_paths = R"doc(Called by the integrator with the number of paths it traced.)doc";
+
+static const char *__doc_mitsuba_Accumulator_class_name = R"doc()doc";
+
+static const char *__doc_mitsuba_Accumulator_clear = R"doc(Reset the accumulated data and the path count to zero.)doc";
+
+static const char *__doc_mitsuba_Accumulator_develop =
+R"doc(Return the accumulated data divided by the number of paths (zeros if
+no path was traced).)doc";
+
+static const char *__doc_mitsuba_Accumulator_filter_flags = R"doc()doc";
+
+static const char *__doc_mitsuba_Accumulator_flags = R"doc(AccumulatorFlags of this accumulator.)doc";
+
+static const char *__doc_mitsuba_Accumulator_init_data = R"doc(Allocate zero-initialised storage of the given shape.)doc";
+
+static const char *__doc_mitsuba_Accumulator_m_data = R"doc()doc";
+
+static const char *__doc_mitsuba_Accumulator_m_filter_flags = R"doc(``SensorFilterFlags`` used by the integrator.)doc";
+
+static const char *__doc_mitsuba_Accumulator_m_flags = R"doc(AccumulatorFlags, ``Event`` unless set by the plugin.)doc";
+
+static const char *__doc_mitsuba_Accumulator_m_max_depth = R"doc()doc";
+
+static const char *__doc_mitsuba_Accumulator_m_min_depth = R"doc()doc";
+
+static const char *__doc_mitsuba_Accumulator_m_n_paths =
+R"doc(Number of paths traced, set by the integrator. One render traces
+``spp`` paths, which is a ``uint32_t``.)doc";
+
+static const char *__doc_mitsuba_Accumulator_max_depth = R"doc()doc";
+
+static const char *__doc_mitsuba_Accumulator_min_depth = R"doc()doc";
+
+static const char *__doc_mitsuba_Accumulator_n_paths = R"doc(Number of paths accumulated since the last clear.)doc";
+
+static const char *__doc_mitsuba_Accumulator_put = R"doc(Thread-safe ``m_data[idx] += value``.)doc";
+
+static const char *__doc_mitsuba_Accumulator_set_scene = R"doc(Called by the integrator before rendering.)doc";
+
+static const char *__doc_mitsuba_Accumulator_traverse = R"doc()doc";
+
+static const char *__doc_mitsuba_Accumulator_type = R"doc()doc";
+
+static const char *__doc_mitsuba_Accumulator_variant_name = R"doc()doc";
+
 static const char *__doc_mitsuba_AdjointIntegrator = R"doc()doc";
 
 static const char *__doc_mitsuba_AdjointIntegrator_2 =
@@ -4227,15 +4327,9 @@ static const char *__doc_mitsuba_Film_crop_offset = R"doc(Return the offset of t
 
 static const char *__doc_mitsuba_Film_crop_size = R"doc(Return the size of the crop window)doc";
 
-static const char *__doc_mitsuba_Film_crop_size_2 = R"doc(Return the size of the crop window on a given axis)doc";
-
-static const char *__doc_mitsuba_Film_crop_size_product = R"doc(Return the product of the resolution of the crop window)doc";
-
 static const char *__doc_mitsuba_Film_develop = R"doc(Return a image buffer object storing the developed image)doc";
 
 static const char *__doc_mitsuba_Film_flags = R"doc(Flags for all properties combined.)doc";
-
-static const char *__doc_mitsuba_Film_is_volume_film = R"doc(Return whether this is a volume film (uses tensors instead of bitmaps))doc";
 
 static const char *__doc_mitsuba_Film_m_crop_offset = R"doc()doc";
 
@@ -4335,12 +4429,6 @@ static const char *__doc_mitsuba_Film_size =
 R"doc(Ignoring the crop window, return the resolution of the underlying
 sensor)doc";
 
-static const char *__doc_mitsuba_Film_size_2 = R"doc(Ignoring the crop window, return the resolution of a given axis.)doc";
-
-static const char *__doc_mitsuba_Film_size_product =
-R"doc(Ignoring the crop window, return the product of the resolution of the
-sensor)doc";
-
 static const char *__doc_mitsuba_Film_to_string = R"doc(//! @})doc";
 
 static const char *__doc_mitsuba_Film_traverse = R"doc()doc";
@@ -4358,8 +4446,6 @@ static const char *__doc_mitsuba_Film_type = R"doc()doc";
 static const char *__doc_mitsuba_Film_variant_name = R"doc()doc";
 
 static const char *__doc_mitsuba_Film_write = R"doc(Write the developed contents of the film to a file on disk)doc";
-
-static const char *__doc_mitsuba_Film_write_tensor = R"doc()doc";
 
 static const char *__doc_mitsuba_FilterBoundaryCondition =
 R"doc(When resampling data to a different resolution using
@@ -5797,9 +5883,12 @@ static const char *__doc_mitsuba_Medium_class_name = R"doc()doc";
 static const char *__doc_mitsuba_Medium_component_count = R"doc(Number of components this medium is comprised of.)doc";
 
 static const char *__doc_mitsuba_Medium_create_ddis_phase_function =
-R"doc(Create the tabphase irregular plugin used as DDIS phase function.
+R"doc(Create the DDIS phase function from its components phases.
 
-This method is an helper function for child classes.)doc";
+This method is called by the ``Scene``'s constructor and builds a DDIS
+phase function on any root media held by a shape or or a sensor.)doc";
+
+static const char *__doc_mitsuba_Medium_ddis_envelope = R"doc()doc";
 
 static const char *__doc_mitsuba_Medium_ddis_phase_function =
 R"doc(Return the ddis phase function of this medium. Can be null for medium
@@ -5864,6 +5953,8 @@ evaluate it.
 The interaction is ``mei`` by default. A medium that maps space onto
 its components (a periodic tiling, say) moves the position into the
 component's own space; directions and ``t`` are unchanged.)doc";
+
+static const char *__doc_mitsuba_Medium_phase_function_component = R"doc(Return the phase function of the ``component`` of this medium)doc";
 
 static const char *__doc_mitsuba_Medium_sample_interaction =
 R"doc(Sample a free-flight distance in the medium.
@@ -5973,8 +6064,7 @@ R"doc(Rebuild any DDIS-related derived data when the phase function has
 changed.
 
 This method is to be called by media's `parameters_changed()` anytime
-its phase function is modified. The default implementation is a no-op;
-subclasses that maintain a DDIS phase function override it.)doc";
+its phase function is modified.)doc";
 
 static const char *__doc_mitsuba_Medium_use_emitter_sampling = R"doc(Returns whether this specific medium instance uses emitter sampling)doc";
 
@@ -6795,6 +6885,8 @@ loaded object matches the expected interface.
 Note: This enum is forward-declared at the beginning of the file to
 allow its usage in macros that appear before the full definition.)doc";
 
+static const char *__doc_mitsuba_ObjectType_Accumulator = R"doc(Records quantities along light paths (see paccumulator))doc";
+
 static const char *__doc_mitsuba_ObjectType_BSDF = R"doc(A bidirectional reflectance distribution function)doc";
 
 static const char *__doc_mitsuba_ObjectType_Emitter = R"doc(Emits radiance, subclasses Emitter)doc";
@@ -7171,6 +7263,48 @@ discontinuities)doc";
 static const char *__doc_mitsuba_ParamFlags_NonDifferentiable = R"doc(Tracking gradients w.r.t. this parameter is not allowed)doc";
 
 static const char *__doc_mitsuba_ParamFlags_ReadOnly = R"doc(This parameter is read-only)doc";
+
+static const char *__doc_mitsuba_PathEvent =
+R"doc(One segment of a light path and the event that ends it.
+
+A segment is a free flight from ``segment``.o to ``segment``.maxt. It
+ends with at most one event: a medium interaction (``mei`` valid), a
+surface interaction (``si`` valid and ``si.t < mei.t``), or none
+(periodic boundary crossing or escape).)doc";
+
+static const char *__doc_mitsuba_PathEvent_2 = R"doc()doc";
+
+static const char *__doc_mitsuba_PathEvent_PathEvent = R"doc()doc";
+
+static const char *__doc_mitsuba_PathEvent_PathEvent_2 = R"doc()doc";
+
+static const char *__doc_mitsuba_PathEvent_PathEvent_3 = R"doc()doc";
+
+static const char *__doc_mitsuba_PathEvent_depth = R"doc(Number of (non-null) scattering events before this segment.)doc";
+
+static const char *__doc_mitsuba_PathEvent_fields = R"doc()doc";
+
+static const char *__doc_mitsuba_PathEvent_fields_2 = R"doc()doc";
+
+static const char *__doc_mitsuba_PathEvent_labels = R"doc()doc";
+
+static const char *__doc_mitsuba_PathEvent_mei = R"doc(Medium interaction ending the segment. Not necessarily valid.)doc";
+
+static const char *__doc_mitsuba_PathEvent_name = R"doc()doc";
+
+static const char *__doc_mitsuba_PathEvent_operator_assign = R"doc()doc";
+
+static const char *__doc_mitsuba_PathEvent_operator_assign_2 = R"doc()doc";
+
+static const char *__doc_mitsuba_PathEvent_segment = R"doc(Segment ray, ``maxt`` is the distance to the event.)doc";
+
+static const char *__doc_mitsuba_PathEvent_si = R"doc(Surface interaction ending the segment. Not necessarily valid.)doc";
+
+static const char *__doc_mitsuba_PathEvent_throughput_in = R"doc(Throughput carried along the segment and arriving at the event.)doc";
+
+static const char *__doc_mitsuba_PathEvent_throughput_out =
+R"doc(Throughput leaving the event, equal to ``throughput_in`` when there is
+no event.)doc";
 
 static const char *__doc_mitsuba_PhaseFunction = R"doc()doc";
 
@@ -9752,6 +9886,7 @@ static const char *__doc_mitsuba_Sensor_8 = R"doc()doc";
 static const char *__doc_mitsuba_Sensor_9 = R"doc()doc";
 
 static const char *__doc_mitsuba_Sensor_10 = R"doc()doc";
+
 static const char *__doc_mitsuba_SensorFilterFlags =
 R"doc(This list of flags is used to control which filters are used for a
 given sensor.)doc";
@@ -9774,38 +9909,6 @@ static const char *__doc_mitsuba_SensorFilterFlags_Surface = R"doc()doc";
 
 static const char *__doc_mitsuba_Sensor_Sensor = R"doc(This is both a class and the base of various Mitsuba plugins)doc";
 
-static const char *__doc_mitsuba_Sensor_accumulate =
-R"doc(Accumulate one path segment and the event that ends it.
-
-A segment is a free flight from ``segment.o`` to ``segment.maxt``. It
-ends with at most one event: a medium interaction (``mei`` valid), a
-surface interaction (``si`` valid and ``si.t < mei.t``), or none
-(periodic boundary crossing or escape).
-
-Parameter ``segment``:
-    Ray of the segment, ``segment.maxt`` is the distance to its end.
-
-Parameter ``si``:
-    Surface interaction. Note that it is not necessarily valid.
-
-Parameter ``mei``:
-    Medium interaction. Note that it is not necessarily valid.
-
-Parameter ``throughput``:
-    Throughput carried along the segment and arriving at the event.
-
-Parameter ``throughput_out``:
-    Throughput leaving the event. Equal to ``throughput`` when there is
-    no event, so ``throughput - throughput_out`` is what the event
-    absorbed.
-
-Parameter ``sample_scale``:
-    Factor that accounts for the number of samples taken.
-
-Parameter ``active``:
-    Lanes to accumulate, the integrator's sensor filters are already
-    applied.)doc";
-
 static const char *__doc_mitsuba_Sensor_class_name = R"doc()doc";
 
 static const char *__doc_mitsuba_Sensor_film = R"doc(Return the Film instance associated with this sensor)doc";
@@ -9819,8 +9922,6 @@ static const char *__doc_mitsuba_Sensor_m_film = R"doc()doc";
 static const char *__doc_mitsuba_Sensor_m_resolution = R"doc()doc";
 
 static const char *__doc_mitsuba_Sensor_m_sampler = R"doc()doc";
-
-static const char *__doc_mitsuba_Sensor_m_sensor_filter = R"doc()doc";
 
 static const char *__doc_mitsuba_Sensor_m_shutter_open = R"doc()doc";
 
@@ -9906,8 +10007,6 @@ This is the *root* sampler, which will later be cloned a number of
 times to provide each participating worker thread with its own
 instance (see Scene::sampler()). Therefore, this sampler should never
 be used for anything except creating clones.)doc";
-
-static const char *__doc_mitsuba_Sensor_sensor_filter = R"doc()doc";
 
 static const char *__doc_mitsuba_Sensor_shutter_open = R"doc(Return the time value of the shutter opening event)doc";
 
@@ -12528,6 +12627,29 @@ static const char *__doc_mitsuba_Volume_variant_name = R"doc()doc";
 
 static const char *__doc_mitsuba_Volume_voxel_size = R"doc(If applicable, returns the dimensions of one grid cell in world space.)doc";
 
+static const char *__doc_mitsuba_VoxelGrid =
+R"doc(Regular voxel grid over a bounding box, shared by the accumulators.
+
+Reads ``bbox_min``, ``bbox_max`` (both or neither) and ``res_x``,
+``res_y``, ``res_z`` (default 1). Without a bbox, init falls back to
+the scene's.)doc";
+
+static const char *__doc_mitsuba_VoxelGrid_VoxelGrid = R"doc()doc";
+
+static const char *__doc_mitsuba_VoxelGrid_bbox = R"doc()doc";
+
+static const char *__doc_mitsuba_VoxelGrid_flat_index =
+R"doc(Row-major [x, y, z] index of the voxel containing ``p``, and whether
+``p`` is inside the grid.)doc";
+
+static const char *__doc_mitsuba_VoxelGrid_init = R"doc(Fall back to the scene bbox (± epsilon) if none was given.)doc";
+
+static const char *__doc_mitsuba_VoxelGrid_res = R"doc()doc";
+
+static const char *__doc_mitsuba_VoxelGrid_voxel = R"doc(Voxel containing ``p``.)doc";
+
+static const char *__doc_mitsuba_VoxelGrid_voxel_size = R"doc()doc";
+
 static const char *__doc_mitsuba_ZStream =
 R"doc(Transparent compression/decompression stream based on ``zlib``.
 
@@ -12626,14 +12748,6 @@ Implementation in 'bsdf.h')doc";
 static const char *__doc_mitsuba_bsdf_filter =
 R"doc(BSDF filter Test that the interaction is a surface interaction and
 that the bsdf at interaction has a filter type equal to Include.)doc";
-
-static const char *__doc_mitsuba_build_gas =
-R"doc(Build OptiX geometry acceleration structures (GAS) for a given list of
-shapes.
-
-Two different GAS will be created for the meshes and the custom
-shapes. Optix handles to those GAS will be stored in an
-OptixAccelData.)doc";
 
 static const char *__doc_mitsuba_cie1931_xyz =
 R"doc(Evaluate the CIE 1931 XYZ color matching functions given a wavelength
@@ -14315,7 +14429,8 @@ matrix)doc";
 
 static const char *__doc_mitsuba_phase_filter =
 R"doc(Phase filter Test that the interaction is a medium interaction and
-that the phase at interaction has a filter type equal to Include.)doc";
+that the phase at interaction has a filter type equal to Include.
+``component`` selects the phase function of overlapping media.)doc";
 
 static const char *__doc_mitsuba_plugin_type_name = R"doc(Get the XML tag name for an ObjectType (e.g. "scene", "bsdf"))doc";
 

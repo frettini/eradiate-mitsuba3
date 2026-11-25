@@ -74,14 +74,8 @@ public:
     /// Return a bitmap object storing the developed contents of the film
     virtual ref<Bitmap> bitmap(bool raw = false) const = 0;
 
-    /// Return whether this is a volume film (uses tensors instead of bitmaps)
-    virtual bool is_volume_film() const { return false; }
-
     /// Write the developed contents of the film to a file on disk
     virtual void write(const fs::path &path) const = 0;
-
-    /// Write values directly to tensor. This needs to be threadsafe.
-    virtual void write_tensor(const Float values, const UInt32 idx, Mask active);
 
     /// dr::schedule() variables that represent the internal film storage
     virtual void schedule_storage() = 0;
@@ -159,22 +153,8 @@ public:
     /// Ignoring the crop window, return the resolution of the underlying sensor
     const ScalarVector2u &size() const { return m_size; }
 
-// #ERADIATE_CHANGE_BEGIN: volumetric film interface
-    /// Ignoring the crop window, return the resolution of a given axis.
-    virtual const ScalarUInt32 &size(ScalarUInt32 idx) const { return m_size[idx]; }
-
-    /// Ignoring the crop window, return the product of the resolution of the sensor
-    virtual const ScalarUInt32 size_product() const;
-
     /// Return the size of the crop window
     const ScalarVector2u &crop_size() const { return m_crop_size; }
-
-    /// Return the size of the crop window on a given axis
-    virtual const ScalarUInt32 &crop_size(ScalarUInt32 idx) const { return m_size[idx]; }
-
-    /// Return the product of the resolution of the crop window
-    virtual const ScalarUInt32 crop_size_product() const;
-// #ERADIATE_CHANGE_END
 
     /// Return the offset of the crop window
     const ScalarPoint2u &crop_offset() const { return m_crop_offset; }

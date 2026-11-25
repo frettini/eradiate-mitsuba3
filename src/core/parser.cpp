@@ -132,6 +132,9 @@ static std::pair<TagType, ObjectType> interpret_tag(std::string_view str) {
     switch (str[0]) {
         case 'a':
             if (str == "alias") return {TagType::Alias, ObjectType::Unknown};
+// #ERADIATE_CHANGE_BEGIN: Accumulator tag
+            if (str == "accumulator") return {TagType::Object, ObjectType::Accumulator};
+// #ERADIATE_CHANGE_END
             break;
         case 'b':
             if (str == "boolean") return {TagType::Boolean, ObjectType::Unknown};
@@ -1354,11 +1357,14 @@ void transform_merge_equivalent(const ParserConfig &/*config*/, ParserState &sta
         for (size_t i = 0; i < state.size(); ++i) {
             size_t repr = canonical[i];
 
-// #ERADIATE_CHANGE_BEGIN: Extremum Structures acquire per-medium state at build time, don't merge
-            // Skip merging for emitters, shapes, and extremum structures
+// #ERADIATE_CHANGE_BEGIN:Extremum Structures and Accumulators
+            // Skip merging for emitters, shapes, extremum structures and accumulators
+            // Extremum Structures acquire per-medium state at build time.
+            // Accumulators own their data.
             if (state[repr].type == ObjectType::Emitter ||
                 state[repr].type == ObjectType::Shape ||
-                state[repr].type == ObjectType::Extremum)
+                state[repr].type == ObjectType::Extremum ||
+                state[repr].type == ObjectType::Accumulator)
                 continue;
 // #ERADIATE_CHANGE_END
 

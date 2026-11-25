@@ -7,6 +7,7 @@
 #include <mitsuba/render/records.h>
 #include <mitsuba/render/sampler.h>
 #include <mitsuba/render/filter.h>
+#include <mitsuba/render/eradiate/accumulator.h>
 #include <mitsuba/render/medium.h>
 #include <mitsuba/render/phase.h>
 #include <nanothread/nanothread.h>
@@ -19,7 +20,7 @@ NAMESPACE_BEGIN(mitsuba)
 .. _integrator-paccumulator:
 
 Particle tracer (:monosp:`paccumulator`)
------------------------------------
+----------------------------------------
 
 .. pluginparameters::
 
@@ -53,21 +54,22 @@ Particle tracer (:monosp:`paccumulator`)
      generated from within the box.
    - |exposed|
 
- * - film_scale
-   - |float|
-   - *Debug* Scales the number of samples by the number of pixels or voxels of
-     the sensor. (Default: False)
+ * - (Nested plugins)
+   - |accumulator|
+   - Accumulators called on each path segment. Their results are read with
+     ``develop()``, normalised by the number of paths traced.
 
-This integrator traces rays starting from light sources and accumulates a value
-at each interaction. It only supports sensors that implement the function
-accumulate.
+This integrator traces rays starting from light sources and passes each path
+segment to its nested accumulators. The sensor only supplies the sampler and
+sample count. Use the :ref:`nullsensor <plugin-sensor-nullsensor>` sensor when
+no image is needed. The returned image is the sensor's (empty) film.
 
 Supports participating media and their accelerated traversal with 3D
 extremum structures.
 
 Supports filtering of the accumulated values: BSDF, phase functions, and shape
 have filter flags that specify whether an interaction with them should be
-accumulated or not. This is paired with the min and max depths.
+accumulated or not. This is paired with the accumulators' min and max depths.
 
 Note that unlike sensor-based integrators such as :ref:`path <integrator-path>`,
 it is not possible to divide the workload in image-space tiles. The
@@ -81,20 +83,22 @@ Multiple channels simulation with participating media is not supported.
     .. code-tab::  xml
 
         <integrator type="paccumulator">
-            <integer name="min_depth" value="1"/>
             <integer name="max_depth" value="8"/>
             <vector name="pbox_min" value="-1.0, -1.0, -1.0"/>
             <vector name="pbox_max" value=" 1.0,  1.0,  1.0"/>
+            <accumulator type="count" name="count">
+                <integer name="min_depth" value="1"/>
+            </accumulator>
         </integrator>
 
     .. code-tab:: python
 
         'integrator':{
             'type': 'paccumulator',
-            'max_depth': 1,
             'max_depth': 8,
             'pbox_min': [-1.,-1.,-1.],
             'pbox_max': [ 1., 1., 1.],
+            'count': {'type': 'count', 'min_depth': 1},
         }
 
  */
@@ -106,34 +110,11 @@ public:
     MI_IMPORT_BASE(Integrator, should_stop, aov_names, m_stop, m_timeout,
                     m_render_timer, m_hide_emitters)
     MI_IMPORT_TYPES(Scene, Sensor, Film, BSDF, BSDFPtr, ImageBlock, Sampler,
-                     EmitterPtr)
+                     EmitterPtr, Accumulator)
 
-    /**
-     * \brief Sample the incident importance and splat the product of
-     * importance and radiance to the film.
-     *
-     * \param scene
-     *    The underlying scene
-     *
-     * \param sensor
-     *    A sensor from which rays should be sampled
-     *
-     * \param sampler
-     *    A source of (pseudo-/quasi-) random numbers
-     *
-     * \param block
-     *    An image block that will be updated during the sampling process
-     *
-     * \param sample_scale
-     *    A scale factor that must be applied to each sample to account
-     *    for the film resolution and number of samples.
-     */
-    virtual void sample(const Scene */*scene*/, const Sensor */*sensor*/,
-        Sampler */*sampler*/, ImageBlock */*block*/,
-        ScalarFloat /*sample_scale*/) const {} ;
-
+    /// Trace one light path per lane and pass its segments to the accumulators.
     virtual void sample(const Scene *scene, Sensor *sensor,
-        Sampler *sampler, ScalarFloat sample_scale) const = 0 ;
+        Sampler *sampler) = 0 ;
 
     // =========================================================================
     //! @{ \name Integrator interface implementation
@@ -151,8 +132,10 @@ public:
 
         Film *film = sensor->film();
         film->clear();
-        ScalarUInt32 film_size_prod = film->size_product(),
-                     crop_size_prod = film->crop_size_product();
+        for (auto &acc : m_accumulators) {
+            acc->set_scene(scene);
+            acc->clear();
+        }
 
         // Potentially adjust the number of samples per pixel if spp != 0
         Sampler *sampler = sensor->sampler();
@@ -172,9 +155,7 @@ public:
         uint32_t n_passes = spp / spp_per_pass;
 
 
-        size_t samples_per_pass = m_film_scale
-                                ? (size_t) film_size_prod * (size_t) spp_per_pass
-                                : (size_t) spp_per_pass;
+        size_t samples_per_pass = (size_t) spp_per_pass;
 
         std::vector<std::string> aovs = aov_names();
         if (!aovs.empty())
@@ -210,16 +191,13 @@ public:
                       "single-channel (mono) variants.");
         }
 
-        ScalarFloat sample_scale = m_film_scale
-                                ? crop_size_prod / ScalarFloat(spp * film_size_prod)
-                                : 1 / ScalarFloat(spp);
-
         TensorXf result;
+        size_t n_paths = 0;
         if constexpr (!dr::is_jit_v<Float>) {
             size_t n_threads = (uint32_t) (pool_size() + 1);
 
-            Log(Info, "Starting render job (%u, %u sample%s,%s %u thread%s)",
-                crop_size_prod, spp, spp == 1 ? "" : "s",
+            Log(Info, "Starting render job (%u sample%s,%s %u thread%s)",
+                spp, spp == 1 ? "" : "s",
                 n_passes > 1 ? tfm::format(" %d passes,", n_passes) : "", n_threads,
                 n_threads == 1 ? "" : "s");
 
@@ -240,7 +218,6 @@ public:
 
             // Start the render timer (used for timeouts & log messages)
             m_render_timer.reset();
-            Log(Info, "grain_size : %d, total_samples : %d, sample_scale: %f", grain_size, total_samples, sample_scale);
             dr::parallel_for(
                 dr::blocked_range<size_t>(0, total_samples, grain_size),
                 [&](const dr::blocked_range<size_t> &range) {
@@ -253,8 +230,7 @@ public:
 
                     size_t ctr = 0;
                     for (auto i = range.begin(); i != range.end() && !should_stop(); ++i) {
-                        Log(Debug, "inner loop : %d", i);
-                        sample(scene, sensor, sampler, sample_scale);
+                        sample(scene, sensor, sampler);
                         sampler->advance();
 
                         ctr++;
@@ -265,9 +241,10 @@ public:
                             progress->update(samples_done / (ScalarFloat) total_samples);
                         }
                     }
-                    total_samples += ctr;
+                    samples_done += ctr;
                 }
             );
+            n_paths = samples_done;
 
             if (develop)
                 result = film->develop();
@@ -284,7 +261,7 @@ public:
                     (uint32_t)((samples_per_pass + wavefront_size_limit - 1) /
                             wavefront_size_limit);
                 n_passes = spp / spp_per_pass;
-                samples_per_pass = (size_t) film_size_prod * (size_t) spp_per_pass;
+                samples_per_pass = (size_t) spp_per_pass;
 
                 Log(Warn,
                     "The requested rendering task involves %zu Monte Carlo "
@@ -294,8 +271,8 @@ public:
                     samples_per_pass, n_passes);
             }
 
-            Log(Info, "Starting render job (%u, %u sample%s%s)",
-                crop_size_prod, spp, spp == 1 ? "" : "s",
+            Log(Info, "Starting render job (%u sample%s%s)",
+                spp, spp == 1 ? "" : "s",
                 n_passes > 1 ? tfm::format(", %u passes", n_passes) : "");
 
             // Inform the sampler about the passes (needed in vectorized modes)
@@ -305,8 +282,9 @@ public:
             sampler->seed(seed, (uint32_t) samples_per_pass);
 
             Timer timer;
+            n_paths = samples_per_pass * n_passes;
             for (size_t i = 0; i < n_passes; i++) {
-                sample(scene, sensor, sampler, sample_scale);
+                sample(scene, sensor, sampler);
 
                 if (n_passes > 1) {
                     sampler->advance(); // Will trigger a kernel launch of size 1
@@ -338,6 +316,9 @@ public:
             }
         }
 
+        for (auto &acc : m_accumulators)
+            acc->add_paths((uint32_t) n_paths);
+
         if (!m_stop && (evaluate || !dr::is_jit_v<Float>))
             Log(Info, "Rendering finished. (took %s)",
                 util::time_string((float) m_render_timer.value(), true));
@@ -354,8 +335,6 @@ public:
 
         m_samples_per_pass = props.get<uint32_t>("samples_per_pass", (uint32_t) -1);
 
-        m_film_scale = props.get<bool>("film_scale", false);
-
         int rr_depth = props.get<int>("rr_depth", 5);
         if (rr_depth <= 0)
             Throw("\"rr_depth\" must be set to a value greater than zero!");
@@ -368,16 +347,9 @@ public:
 
         m_max_depth = (uint32_t) max_depth;
 
-        // Minimum recorded value.
-        int min_depth = props.get<int>("min_depth", 0);
-
-        if (min_depth < 0)
-            m_min_depth = 0;
-        else
-            m_min_depth = (uint32_t) min_depth;
-
-        if (m_min_depth > m_max_depth)
-            Throw("\"min_depth\" must be set to 0 or a value smaller than max depth");
+        for (auto &prop : props.objects())
+            if (Accumulator *acc = prop.try_get<Accumulator>())
+                m_accumulators.push_back(acc);
     };
 
     /// Virtual destructor
@@ -393,8 +365,6 @@ public:
     */
     uint32_t m_samples_per_pass;
 
-    uint32_t m_min_depth;
-
     /**
     * Longest visualized path depth (\c -1 = infinite).
     * A value of \c 1 will visualize only directly visible light sources.
@@ -405,9 +375,7 @@ public:
     /// Depth to begin using russian roulette
     uint32_t m_rr_depth;
 
-
-    bool m_film_scale;
-
+    std::vector<ref<Accumulator>> m_accumulators;
 };
 
 // MI_EXTERN_CLASS(VolumeIntegrator)
@@ -418,10 +386,10 @@ template <typename Float, typename Spectrum>
 class ParticleAccumulatorIntegrator final : public VolumeIntegrator<Float, Spectrum> {
 public:
     MI_IMPORT_BASE(VolumeIntegrator, m_samples_per_pass, m_hide_emitters,
-                    m_rr_depth, m_min_depth, m_max_depth)
+                    m_rr_depth, m_max_depth, m_accumulators)
     MI_IMPORT_TYPES(Scene, Sensor, Film, Sampler, ImageBlock, Emitter,
                     EmitterPtr, BSDF, BSDFPtr, Shape, ShapePtr, Medium, MediumPtr,
-                    PhaseFunctionContext)
+                    PhaseFunctionContext, Accumulator)
 
     ParticleAccumulatorIntegrator(const Properties &props) : Base(props) {
 
@@ -434,19 +402,22 @@ public:
 
     void traverse(TraversalCallback *callback) override {
         Base::traverse(callback);
-        callback->put("min_depth", m_min_depth, +ParamFlags::NonDifferentiable);
         callback->put("max_depth", m_max_depth, +ParamFlags::NonDifferentiable);
+        for (size_t i = 0; i < m_accumulators.size(); ++i) {
+            std::string_view id = m_accumulators[i]->id();
+            callback->put(id.empty() ? "accumulator_" + std::to_string(i) : std::string(id),
+                          m_accumulators[i], +ParamFlags::NonDifferentiable);
+        }
     }
 
-    void sample(const Scene *scene, Sensor *sensor, Sampler *sampler, ScalarFloat sample_scale) const override {
+    void sample(const Scene *scene, Sensor *sensor, Sampler *sampler) override {
         // Primary & further bounces illumination
         auto [ray, throughput, medium] = prepare_ray(scene, sensor, sampler);
 
         Float throughput_max = dr::max(unpolarized_spectrum(throughput));
         Mask active = throughput_max != 0.f;
 
-        trace_light_ray(ray, scene, sensor, sampler, medium, throughput,
-                        sample_scale, active);
+        trace_light_ray(ray, scene, sampler, medium, throughput, active);
     }
 
     /// Samples a ray from a random emitter in the scene.
@@ -483,10 +454,9 @@ public:
      * \return The radiance along the ray and an alpha value.
      */
     std::pair<Spectrum, Float>
-    trace_light_ray(Ray3f ray, const Scene *scene, Sensor *sensor,
-                    Sampler *sampler, MediumPtr initial_medium,
-                    Spectrum throughput, ScalarFloat sample_scale,
-                    Mask active = true) const {
+    trace_light_ray(Ray3f ray, const Scene *scene, Sampler *sampler,
+                    MediumPtr initial_medium, Spectrum throughput,
+                    Mask active = true) {
         // @PONDER: currently the throughput includes both the weighted emitted
         // radiance further weighted by the propability to sample the ray. We
         // could decide to rename this to Le, and have throughput act like in
@@ -511,11 +481,6 @@ public:
         UInt32 max_periodic_iterations = 100; // TODO: include with depth?
         UInt32 periodic_count = 0;
 
-        // Initialize filter variables
-        UInt32 sensor_filter = sensor->sensor_filter();
-
-        Log(Debug, "trace_light_ray");
-
         if(dr::any(pbounds_valid && !m_pbox.contains(ray.o))){
             Log(Debug, "ray.o: %d.", ray.o);
             Log(Debug, "bbox: %d.", m_pbox);
@@ -523,8 +488,7 @@ public:
 
         }
 
-        if (m_max_depth >= 0)
-            active &= depth < m_max_depth;
+        active &= depth < m_max_depth;
 
         struct LoopState {
             Mask active;
@@ -532,40 +496,34 @@ public:
             UInt32 periodic_count;
             Ray3f ray;
             Spectrum throughput;
-            Sensor* sensor;
             MediumPtr medium;
             Float eta;
-            ScalarFloat sample_scale;
             Sampler* sampler;
 
             DRJIT_STRUCT(LoopState, active, depth, periodic_count, ray, \
-                throughput, sensor, medium, eta, sample_scale, sampler)
+                throughput, medium, eta, sampler)
         } ls = {
             active,
             depth,
             periodic_count,
             ray,
             throughput,
-            sensor,
             medium,
             eta,
-            sample_scale,
             sampler
         };
 
         dr::tie(ls) = dr::while_loop(dr::make_tuple(ls),
             [](const LoopState& ls) { return ls.active; },
-            [this, scene, channel, pbounds_valid, sensor_filter, max_periodic_iterations](LoopState& ls) {
+            [this, scene, channel, pbounds_valid, max_periodic_iterations](LoopState& ls) {
 
             Mask& active = ls.active;
             UInt32& depth = ls.depth;
             UInt32& periodic_count = ls.periodic_count;
             Ray3f& ray = ls.ray;
             Spectrum& throughput = ls.throughput;
-            Sensor* sensor = ls.sensor;
             MediumPtr& medium = ls.medium;
             Float& eta = ls.eta;
-            ScalarFloat& sample_scale = ls.sample_scale;
             Sampler* sampler = ls.sampler;
 
             Mask escaped_pbound = false, escaped_medium = false;
@@ -624,17 +582,14 @@ public:
 
             /* ------------------- Segment and Filtering -------------------- */
             // Make copies of the input ray and throughput to pass to the Accumulator
-            Ray3f segment = ray;
-            segment.maxt = dr::minimum(ray.maxt, mei.t);
-            Spectrum throughput_in = throughput;
-
-            // Apply filtering, before the event updates depth
-            Mask pass = active;
-            // Null interaction are discarded, Periodic bounds have to be Null
-            pass &= depth_filter(depth, UInt32(m_min_depth), UInt32(m_max_depth), sensor_filter);
-            pass &= bsdf_filter(si, mei, sensor_filter);
-            pass &= shape_filter(si, mei, sensor_filter);
-            pass &= phase_filter(si, mei, sensor_filter, component);
+            PathEvent ev;
+            ev.segment = ray;
+            ev.segment.maxt = dr::minimum(ray.maxt, mei.t);
+            ev.si = si;
+            ev.mei = mei;
+            ev.throughput_in = throughput;
+            ev.depth = depth;
+            Mask active_in = active;
 
             /* ---------------------- Periodic boundary --------------------- */
             // Guard against getting stuck, e.g. on a ray parallel to a face
@@ -693,9 +648,9 @@ public:
                     wo_dot_geo_n = dr::dot(si.n, si.to_world(bs.wo));
 
                 // Prevent light leaks due to shading normals
-                active &= !active_surface ||
-                          ((wi_dot_geo_n * Frame3f::cos_theta(si.wi) > 0.f) &&
-                           (wo_dot_geo_n * Frame3f::cos_theta(bs.wo) > 0.f));
+                Mask valid = (wi_dot_geo_n * Frame3f::cos_theta(si.wi) > 0.f) &&
+                             (wo_dot_geo_n * Frame3f::cos_theta(bs.wo) > 0.f);
+                active &= !active_surface || valid;
 
                 // Adjoint BSDF for shading normals -- [Veach, p. 155]
                 Float correction = dr::abs((Frame3f::cos_theta(si.wi) * wo_dot_geo_n) /
@@ -703,7 +658,9 @@ public:
 
             /* ------------------- Update loop variables -------------------- */
 
-                dr::masked(throughput, active_surface) *= bsdf_val * correction;
+                // A path ending here is absorbed: zero throughput_out.
+                dr::masked(throughput, active_surface) *=
+                    dr::select(valid, bsdf_val * correction, 0.f);
                 dr::masked(eta, active_surface) *= bs.eta;
 
                 Mask non_null_bsdf = active_surface && !has_flag(bs.sampled_type, BSDFFlags::Null);
@@ -718,10 +675,20 @@ public:
 
             /* ------------------------- Accumulate ------------------------- */
             // After the event and before Russian roulette.
-            // Guarded by pass instead of active ensures that the correct events
-            // are accounted for.
-            sensor->accumulate(segment, si, mei, throughput_in, throughput,
-                               sample_scale, pass);
+            // Guarded by the filters on the pre-event state, not by active.
+            ev.throughput_out = throughput;
+            for (auto &acc : m_accumulators) {
+                // Null interactions are discarded, periodic bounds have to be null
+                // Note: filters to be replaced by LPE.
+                UInt32 flags = acc->filter_flags();
+                Mask pass = active_in;
+                pass &= depth_filter(ev.depth, UInt32(acc->min_depth()),
+                                     UInt32(acc->max_depth()), flags);
+                pass &= bsdf_filter(si, mei, flags);
+                pass &= shape_filter(si, mei, flags);
+                pass &= phase_filter(si, mei, flags, component);
+                acc->accumulate(ev, Spectrum(1.f), pass);
+            }
 
             /* --------------------- Stopping criterion --------------------- */
             // Russian Roulette
@@ -745,13 +712,16 @@ public:
     // =============================================================
 
     std::string to_string() const override {
+        std::ostringstream accs;
+        for (const auto &acc : m_accumulators)
+            accs << "\n    " << string::indent(acc, 4) << ",";
         return tfm::format("ParticleAccumulatorIntegrator[\n"
-                           "  min_depth = %u,\n"
                            "  max_depth = %i,\n"
-                           "  rr_depth = %i\n"
-                           "  periodic_box = %d\n"
+                           "  rr_depth = %i,\n"
+                           "  periodic_box = %s,\n"
+                           "  accumulators = [%s\n  ]\n"
                            "]",
-                           m_min_depth, m_max_depth, m_rr_depth, m_pbox
+                           m_max_depth, m_rr_depth, m_pbox, accs.str()
                         );
     }
 
@@ -759,7 +729,7 @@ public:
 protected:
     ScalarBoundingBox3f m_pbox;
 
-    MI_TRAVERSE_CB(Base, m_min_depth, m_max_depth)
+    MI_TRAVERSE_CB(Base, m_max_depth, m_accumulators)
 };
 
 MI_EXPORT_PLUGIN(ParticleAccumulatorIntegrator);

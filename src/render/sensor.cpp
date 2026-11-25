@@ -113,21 +113,6 @@ Sensor<Float, Spectrum>::sample_wavelengths(const SurfaceInteraction3f& /*si*/, 
     return sample_wavelength<Float, Spectrum>(sample);
 }
 
-// #ERADIATE_CHANGE_BEGIN: Accumulator
-MI_VARIANT void
-Sensor<Float, Spectrum>::accumulate(
-    const Ray3f &/*segment*/,
-    const SurfaceInteraction3f &/*si*/,
-    const MediumInteraction3f &/*mei*/,
-    const Spectrum &/*throughput*/,
-    const Spectrum &/*throughput_out*/,
-    ScalarFloat /*sample_scale*/,
-    Mask /*active*/) {
-    
-    NotImplementedError("accumulate");
-}
-// #ERADIATE_CHANGE_END
-
 // =============================================================================
 // ProjectiveCamera interface
 // =============================================================================

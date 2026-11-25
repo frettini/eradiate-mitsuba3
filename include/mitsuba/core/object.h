@@ -67,9 +67,12 @@ enum class ObjectType : uint32_t {
     /// A rendering algorithm aka. Integrator
     Integrator,
 
-// #ERADIATE_CHANGE_BEGIN: Refactored for extremum structure support
+// #ERADIATE_CHANGE_BEGIN: Refactored for extremum structure support & Accumulator
     /// A medium acceleration structure.
-    Extremum
+    Extremum,
+
+    /// Records quantities along light paths (see paccumulator)
+    Accumulator
 // #ERADIATE_CHANGE_END
 };
 
@@ -261,8 +264,9 @@ inline constexpr const char* object_type_name(ObjectType ot) {
         case ObjectType::Integrator: return "Integrator";
         case ObjectType::PhaseFunction: return "Phase";
         case ObjectType::ReconstructionFilter: return "ReconstructionFilter";
-// #ERADIATE_CHANGE_BEGIN: Refactored for extremum structure support
+// #ERADIATE_CHANGE_BEGIN: Refactored for extremum structure support & Accumulator
         case ObjectType::Extremum: return "Extremum";
+        case ObjectType::Accumulator: return "Accumulator";
 // #ERADIATE_CHANGE_END
         default:
             break;

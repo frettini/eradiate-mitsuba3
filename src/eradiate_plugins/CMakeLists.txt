@@ -1,10 +1,10 @@
 message(STATUS "Building Eradiate plugins")
 
 # Plugins
+add_subdirectory(accumulators)
 add_subdirectory(bsdfs)
 add_subdirectory(emitters)
 add_subdirectory(extrema)
-add_subdirectory(films)
 add_subdirectory(integrators)
 add_subdirectory(media)
 add_subdirectory(phase)

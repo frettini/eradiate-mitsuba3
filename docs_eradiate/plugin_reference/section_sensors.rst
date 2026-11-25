@@ -19,3 +19,5 @@ top-of-atmosphere and surface-level radiometric measurements.
 - ``distantflux`` — integrates the upwelling radiant flux (irradiance) over the
   entire hemisphere above the scene, mapping zenith and azimuth sampling
   coordinates to film coordinates.
+- ``nullsensor`` — a sensor that records nothing and only supplies the sampler
+  and sample count, for use with ``paccumulator``.

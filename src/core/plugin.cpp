@@ -229,8 +229,9 @@ std::string_view plugin_type_name(ObjectType ot) {
         case ObjectType::Integrator: return "integrator";
         case ObjectType::PhaseFunction: return "phase";
         case ObjectType::ReconstructionFilter: return "rfilter";
-// #ERADIATE_CHANGE_BEGIN: Refactored for extremum structure support
+// #ERADIATE_CHANGE_BEGIN: Refactored for extremum structure support & Accumulator
         case ObjectType::Extremum: return "extremum";
+        case ObjectType::Accumulator: return "accumulator";
 // #ERADIATE_CHANGE_END
     }
     return "invalid"; // (to avoid a compiler warning; this should never happen)

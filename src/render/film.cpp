@@ -82,16 +82,6 @@ Film<Float, Spectrum>::prepare_sample(const UnpolarizedSpectrum & /* spec */,
     NotImplementedError("prepare_sample");
 }
 
-MI_VARIANT const typename Film<Float, Spectrum>::ScalarUInt32
-Film<Float, Spectrum>::size_product() const {
-    return dr::prod(m_size);
-}
-
-MI_VARIANT const typename Film<Float, Spectrum>::ScalarUInt32
-Film<Float, Spectrum>::crop_size_product() const {
-    return dr::prod(m_crop_size);
-}
-
 MI_VARIANT const typename Film<Float, Spectrum>::Texture *
 Film<Float, Spectrum>::sensor_response_function() {
     return m_srf.get();
@@ -106,10 +96,6 @@ MI_VARIANT void Film<Float, Spectrum>::set_crop_window(const ScalarPoint2u &crop
 
     m_crop_size   = crop_size;
     m_crop_offset = crop_offset;
-}
-
-MI_VARIANT void Film<Float, Spectrum>::write_tensor(const Float /*values*/, const UInt32 /*idx*/, Mask /*active*/) {
-    NotImplementedError("write_tensor");
 }
 
 MI_VARIANT void Film<Float, Spectrum>::set_size(const ScalarPoint2u &size) {

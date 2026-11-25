@@ -27,6 +27,7 @@ set(RENDER_PY_V_SRC
 
   # #ERADIATE_CHANGE_BEGIN: Eradiate bindings
   ${CMAKE_CURRENT_SOURCE_DIR}/eradiate/extremum_v.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/eradiate/accumulator_v.cpp
   # #ERADIATE_CHANGE_END
   PARENT_SCOPE
 )

@@ -15,6 +15,7 @@
 
 // ERADIATE_CHANGE_BEGIN
 #include <mitsuba/render/eradiate/extremum.h>
+#include <mitsuba/render/eradiate/accumulator.h>
 // ERADIATE_CHANGE_END
 
 #include <mitsuba/python/python.h>
@@ -56,6 +57,7 @@ static nb::object caster(Object *o) {
 
 // ERADIATE_CHANGE_BEGIN
     PY_TRY_CAST(Extremum);
+    PY_TRY_CAST(Accumulator);
 // ERADIATE_CHANGE_END
 
     return nb::object();
@@ -126,6 +128,8 @@ MI_PY_DECLARE(ExtremumSegment);
 MI_PY_DECLARE(ExtremumState);
 MI_PY_DECLARE(MediumSample);
 MI_PY_DECLARE(Extremum);
+MI_PY_DECLARE(PathEvent);
+MI_PY_DECLARE(Accumulator);
 // ERADIATE_CHANGE_END
 
 using Caster = nb::object(*)(mitsuba::Object *);
@@ -247,6 +251,8 @@ NB_MODULE(MI_VARIANT_NAME, m) {
     MI_PY_IMPORT(ExtremumState);
     MI_PY_IMPORT(MediumSample);
     MI_PY_IMPORT(Extremum);
+    MI_PY_IMPORT(PathEvent);
+    MI_PY_IMPORT(Accumulator);
 // ERADIATE_CHANGE_END
 
 

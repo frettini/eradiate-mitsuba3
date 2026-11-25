@@ -12,7 +12,7 @@
 
 NAMESPACE_BEGIN(mitsuba)
 
-/**!
+/*
 
 .. _integrator-paccumulator:
 

@@ -45,7 +45,7 @@ template <typename Float, typename Spectrum> struct MediumInteraction;
 template <typename Float, typename Spectrum> struct SurfaceInteraction;
 template <typename Float, typename Shape>    struct PreliminaryIntersection;
 
-// #ERADIATE_CHANGE_BEGIN: Local extremum support
+// #ERADIATE_CHANGE_BEGIN: Local extremum support & Accumulator
 template <typename Float, typename Spectrum> class Extremum;
 
 template <typename Float, typename Spectrum> struct ExtremumSegment;
@@ -53,6 +53,8 @@ template <typename Float, typename Spectrum> struct ExtremumState;
 
 template <typename Float, typename Spectrum> struct MediumSample3;
 
+template <typename Float, typename Spectrum> class Accumulator;
+template <typename Float, typename Spectrum> struct PathEvent;
 // #ERADIATE_CHANGE_END
 
 /// Shape type bit flags driving GPU intersection-function dispatch.
@@ -165,11 +167,13 @@ template <typename Float_, typename Spectrum_> struct RenderAliases {
     using EmitterPtr             = dr::replace_scalar_t<Float, const Emitter *>;
     using TexturePtr             = dr::replace_scalar_t<Float, const Texture *>;
 
-// #ERADIATE_CHANGE_BEGIN: Local extremum support
+// #ERADIATE_CHANGE_BEGIN: Local extremum support & Accumulator
     using Extremum               = mitsuba::Extremum<Float, Spectrum>;
     using ExtremumSegment        = mitsuba::ExtremumSegment<Float, Spectrum>;
     using ExtremumState          = mitsuba::ExtremumState<Float, Spectrum>;
     using MediumSample3f         = MediumSample3<Float, Spectrum>;
+    using Accumulator            = mitsuba::Accumulator<Float, Spectrum>;
+    using PathEvent              = mitsuba::PathEvent<Float, Spectrum>;
 // #ERADIATE_CHANGE_END
 
 };
@@ -220,10 +224,11 @@ template <typename Float_, typename Spectrum_> struct RenderAliases {
     using PreliminaryIntersection3f = typename RenderAliases::PreliminaryIntersection3f;           \
     using BSDFSample3f              = typename RenderAliases::BSDFSample3f;                        \
     using SilhouetteSample3f        = typename RenderAliases::SilhouetteSample3f;                  \
-/* #ERADIATE_CHANGE_BEGIN: Local extremum support */                                               \
+/* #ERADIATE_CHANGE_BEGIN: Local extremum support & Accumulator */                                 \
     using ExtremumSegment           = typename RenderAliases::ExtremumSegment;                     \
     using ExtremumState             = typename RenderAliases::ExtremumState;                       \
     using MediumSample3f            = typename RenderAliases::MediumSample3f;                      \
+    using PathEvent                 = typename RenderAliases::PathEvent;                           \
 /* #ERADIATE_CHANGE_END */                                                                         \
     DRJIT_MAP(MI_IMPORT_TYPES_MACRO, __VA_ARGS__)
 
@@ -259,7 +264,8 @@ template <typename Float_, typename Spectrum_> struct RenderAliases {
     using MeshPtr                = typename RenderAliases::MeshPtr;                                \
     using EmitterPtr             = typename RenderAliases::EmitterPtr;                             \
     using SensorPtr              = typename RenderAliases::SensorPtr;                              \
-/* #ERADIATE_CHANGE_BEGIN: Local extremum support */                                               \
+/* #ERADIATE_CHANGE_BEGIN: Local extremum support & Accumulator */                                 \
     using Extremum               = typename RenderAliases::Extremum;                               \
+    using Accumulator            = typename RenderAliases::Accumulator;                            \
 /* #ERADIATE_CHANGE_END */
 NAMESPACE_END(mitsuba)

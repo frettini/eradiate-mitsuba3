@@ -129,49 +129,6 @@ public:
      */
     ref<const Sampler> sampler() const { return m_sampler.get(); }
 
-// #ERADIATE_CHANGE_BEGIN: Accumulator
-    /**
-     * \brief Accumulate a value given a path segment and an interaction.
-     *
-     * A segment is a free flight from \c segment.o to \c segment.maxt. It
-     * ends with at most one event: a medium interaction (\c mei valid), a
-     * surface interaction (\c si valid and <tt>si.t < mei.t</tt>), or none
-     * (periodic boundary crossing or escape).
-     *
-     * \param segment
-     *     Ray of the segment, \c segment.maxt is the distance to its end.
-     *
-     * \param si
-     *     Surface interaction. Not necessarily valid.
-     *
-     * \param mei
-     *     Medium interaction. Not necessarily valid.
-     *
-     * \param throughput
-     *     Throughput carried along the segment and arriving at the event.
-     *
-     * \param throughput_out
-     *     Throughput leaving the event. Equal to \c throughput when there is
-     *     no event.
-     *
-     * \param sample_scale
-     *     Factor that accounts for the number of samples taken.
-     *
-     * \param active
-     *     Lanes to accumulate.
-     */
-    virtual void accumulate(
-        const Ray3f &segment,
-        const SurfaceInteraction3f &si,
-        const MediumInteraction3f &mei,
-        const Spectrum &throughput,
-        const Spectrum &throughput_out,
-        ScalarFloat sample_scale,
-        Mask active = true
-    );
-
-    uint32_t sensor_filter(Mask /*active*/ = true) const { return m_sensor_filter; }
-// #ERADIATE_CHANGE_END
     //! @}
     // =============================================================
 
@@ -202,10 +159,6 @@ protected:
     ScalarFloat m_shutter_open_time;
     ref<const Texture> m_srf;
     bool m_alpha;
-
-// #ERADIATE_CHANGE_BEGIN: Accumulator
-    uint32_t m_sensor_filter;
-// #ERADIATE_CHANGE_END
 
     MI_TRAVERSE_CB(Base, m_film, m_sampler, m_srf)
 };
@@ -373,12 +326,8 @@ DRJIT_CALL_TEMPLATE_BEGIN(mitsuba::Sensor)
     DRJIT_CALL_METHOD(sample_position)
     DRJIT_CALL_METHOD(pdf_position)
     DRJIT_CALL_METHOD(eval)
+    DRJIT_CALL_METHOD(sample_wavelengths)
     DRJIT_CALL_GETTER(flags)
     DRJIT_CALL_GETTER(shape)
     DRJIT_CALL_GETTER(medium)
-    DRJIT_CALL_METHOD(sample_wavelengths)
-// #ERADIATE_CHANGE_BEGIN: Accumulator
-    DRJIT_CALL_METHOD(accumulate)
-    DRJIT_CALL_GETTER(sensor_filter)
-// #ERADIATE_CHANGE_END
 DRJIT_CALL_END()
