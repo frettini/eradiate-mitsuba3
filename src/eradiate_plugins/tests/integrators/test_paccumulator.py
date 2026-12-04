@@ -2,7 +2,7 @@ import mitsuba as mi
 import drjit as dr
 import pytest
 
-from ..accumulators.utils import render_accumulator
+from ..accumulators.utils import render_accumulator, render_accumulators
 
 
 def test_nullsensor(variant_scalar_rgb):
@@ -117,3 +117,70 @@ def test_accumulator_pbox_medium(variant_scalar_mono):
 
     assert dr.all(absorbed > 0.1, axis=None)
     assert dr.allclose(flux_in - flux_out, absorbed, rtol=1e-4)
+
+def test_tags(variants_all_rgb):
+    # Events on tagged objects are not recorded, segments ignore tags.
+    objects = {
+        "light": {"type": "directional", "direction": [0, 0, -1]},
+        "floor": {"type": "rectangle", "bsdf": {"type": "diffuse", "id": "floor_bsdf"}},
+    }
+
+    def render(**tags):
+        accs = {"count": {"type": "count"}, "flux": {"type": "voxelflux"}}
+        return render_accumulators(accs, objects, spp=100, integrator=tags)
+
+    ref = render()
+    assert dr.sum(ref["count"], axis=None) > 0
+
+    for tags in [{"lpe_bsdf_tags": "t:floor_bsdf"}, {"lpe_shape_tags": " t : floor ;"},
+                 {"lpe_bsdf_tags": "\n  t:\n    floor_bsdf,\n  ;\n"}]:
+        res = render(**tags)
+        assert dr.all(res["count"] == 0, axis=None)
+        assert dr.allclose(res["flux"], ref["flux"])
+
+    with pytest.raises(RuntimeError) as e:
+        render(lpe_bsdf_tags="t:floor")
+    # AD variants wrap render errors in a custom-op error
+    assert 'no BSDF with id "floor"' in str(e.value.__cause__ or e.value)
+    with pytest.raises(RuntimeError, match="invalid entry"):
+        render(lpe_phase_tags="t")
+
+
+def test_phase_tags(variant_scalar_mono):
+    # The null boundary pushes no event: tagging the phase function leaves nothing to count.
+    objects = {
+        "light": {"type": "directional", "direction": [0, 0, -1]},
+        "fog": {
+            "type": "cube", "bsdf": {"type": "null"},
+            "interior": {"type": "homogeneous", "sigma_t": 1.0, "albedo": 0.5,
+                         "phase": {"type": "isotropic", "id": "fog_phase"}},
+        },
+    }
+    ref = render_accumulator({"type": "count"}, objects, spp=100)
+    res = render_accumulator({"type": "count"}, objects, spp=100,
+                             integrator={"lpe_phase_tags": "fog:fog_phase"})
+    assert dr.sum(ref, axis=None) > 0
+    assert dr.all(res == 0, axis=None)
+
+
+def test_shapegroup_tags(variants_all_rgb):
+    # Tagging a shapegroup tags its children in every instance.
+    objects = {
+        "light": {"type": "directional", "direction": [0, 0, -1]},
+        "group": {"type": "shapegroup", "leaf": {"type": "rectangle", "id": "leaf"}},
+        "inst_a": {"type": "instance", "shapegroup": {"type": "ref", "id": "group"},
+                   "to_world": mi.ScalarTransform4f().translate([-0.5, 0, 0]).scale(0.4)},
+        "inst_b": {"type": "instance", "shapegroup": {"type": "ref", "id": "group"},
+                   "to_world": mi.ScalarTransform4f().translate([0.5, 0, 0]).scale(0.4)},
+    }
+
+    def render(**tags):
+        return render_accumulator({"type": "count"}, objects, spp=100, integrator=tags)
+
+    assert dr.sum(render(), axis=None) > 0
+    for tags in ["t:group", "t:leaf"]:
+        assert dr.all(render(lpe_shape_tags=tags) == 0, axis=None)
+
+    with pytest.raises(RuntimeError) as e:
+        render(lpe_shape_tags="t:inst_a")
+    assert "is an instance" in str(e.value.__cause__ or e.value)

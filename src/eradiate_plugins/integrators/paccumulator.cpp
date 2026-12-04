@@ -6,12 +6,15 @@
 #include <mitsuba/render/emitter.h>
 #include <mitsuba/render/records.h>
 #include <mitsuba/render/sampler.h>
-#include <mitsuba/render/filter.h>
 #include <mitsuba/render/eradiate/accumulator.h>
+#include <mitsuba/render/eradiate/path_dfa.h>
 #include <mitsuba/render/medium.h>
 #include <mitsuba/render/phase.h>
+#include <mitsuba/render/shapegroup.h>
 #include <nanothread/nanothread.h>
 #include <drjit/array_traits.h>
+#include <unordered_map>
+#include <unordered_set>
 
 NAMESPACE_BEGIN(mitsuba)
 
@@ -54,6 +57,12 @@ Particle tracer (:monosp:`paccumulator`)
      generated from within the box.
    - |exposed|
 
+ * - lpe_bsdf_tags, lpe_shape_tags, lpe_phase_tags
+   - |string|
+   - Tags of BSDFs, shapes and phase functions, given by object id as
+     ``"name:id1,id2;name2:id3"``. A tag name may appear in several of these
+     properties. (Default: no tags)
+
  * - (Nested plugins)
    - |accumulator|
    - Accumulators called on each path segment. Their results are read with
@@ -67,9 +76,18 @@ no image is needed. The returned image is the sensor's (empty) film.
 Supports participating media and their accelerated traversal with 3D
 extremum structures.
 
-Supports filtering of the accumulated values: BSDF, phase functions, and shape
-have filter flags that specify whether an interaction with them should be
-accumulated or not. This is paired with the accumulators' min and max depths.
+Each light path is read as a string of symbols: ``L`` at the emitter, ``S`` at
+each non-null surface event and ``V`` at each medium event, each followed by
+the tags of the objects involved (BSDF tag, then shape tag). Null BSDF events
+and periodic boundary crossings push nothing. A single automaton over these
+symbols, shared by all accumulators, decides which ones record:
+
+- accumulators recording events (e.g. ``count``, ``absorbedflux``) record the
+  events with ``min_depth <= depth < max_depth`` on untagged objects;
+- accumulators recording segments (e.g. ``voxelflux``) record the segments
+  with ``min_depth <= depth < max_depth``, tags are ignored.
+
+The depth is the number of ``S`` and ``V`` events before the event or segment.
 
 Note that unlike sensor-based integrators such as :ref:`path <integrator-path>`,
 it is not possible to divide the workload in image-space tiles. The
@@ -110,7 +128,13 @@ public:
     MI_IMPORT_BASE(Integrator, should_stop, aov_names, m_stop, m_timeout,
                     m_render_timer, m_hide_emitters)
     MI_IMPORT_TYPES(Scene, Sensor, Film, BSDF, BSDFPtr, ImageBlock, Sampler,
-                     EmitterPtr, Accumulator)
+                     EmitterPtr, Accumulator, Shape, ShapeGroup, PhaseFunction)
+    using PathDFA = mitsuba::PathDFA<Float, Spectrum>;
+    using TagTable   = mitsuba::TagTable<Float, Spectrum>;
+
+    /// Tag properties, one per domain: BSDF, shape, phase function.
+    static constexpr const char *TagProps[3] = { "lpe_bsdf_tags", "lpe_shape_tags",
+                                                 "lpe_phase_tags" };
 
     /// Trace one light path per lane and pass its segments to the accumulators.
     virtual void sample(const Scene *scene, Sensor *sensor,
@@ -132,6 +156,7 @@ public:
 
         Film *film = sensor->film();
         film->clear();
+        build_tag_tables(scene);
         for (auto &acc : m_accumulators) {
             acc->set_scene(scene);
             acc->clear();
@@ -350,7 +375,119 @@ public:
         for (auto &prop : props.objects())
             if (Accumulator *acc = prop.try_get<Accumulator>())
                 m_accumulators.push_back(acc);
+
+        // Tags: "name:id1,id2;name2:id3", symbols shared across domains.
+        constexpr std::string_view ws = " \t\r\n";
+        std::unordered_map<std::string, uint32_t> tag_symbols;
+        uint32_t next_symbol = +PathSymbol::FirstTag;
+
+        for (size_t k = 0; k < 3; ++k) {
+            std::string_view tag_str = props.get<std::string_view>(TagProps[k], "");
+
+            for (const std::string &token : string::tokenize(tag_str, ";")) {
+                // retrieve tag:id separator.
+                std::string group = string::trim(token, ws);
+                if (group.empty())
+                    continue;
+                size_t colon = group.find(':');
+
+                // retrieve tag and ids.
+                std::string tag = string::trim(group.substr(0, colon), ws);
+                std::vector<std::string> ids;
+                if (colon != std::string::npos)
+                    ids = string::tokenize(group.substr(colon + 1), ", \t\r\n");
+
+                if (tag.empty() || ids.empty())
+                    Throw("%s: invalid entry \"%s\", expected \"tag:id1,id2,...\"", TagProps[k], group);
+
+                // get the tag symbol if it exists, otherwise increment next_symbol
+                auto [it, inserted] = tag_symbols.try_emplace(tag, next_symbol);
+                if (inserted)
+                    ++next_symbol;
+
+                uint32_t sym = it->second;
+                for (const std::string &id : ids)
+                    m_tag_ids[id].emplace_back((uint32_t) k, sym);
+            }
+        }
+
+        // Bit i of the accept mask is accumulator i.
+        std::vector<PathQuery> queries;
+        for (const auto &acc : m_accumulators)
+            queries.push_back({ acc->min_depth(), acc->max_depth(),
+                                has_flag(acc->flags(), AccumulatorFlags::Segment) });
+        m_path_dfa = PathDFA::from_depths(queries, (uint32_t) tag_symbols.size(),
+                                                m_max_depth);
     };
+
+    /// Resolve the tagged object ids in the scene graph.
+    void build_tag_tables(Scene *scene) {
+        static constexpr const char *DomainNames[3] = { "BSDF", "shape", "phase function" };
+
+        // Walk the scene once, keeping only the objects whose id is tagged.
+        using Wanted = std::unordered_map<std::string_view, const TagList *>;
+        Wanted wanted;
+        for (const auto &[id, tags] : m_tag_ids)
+            wanted.emplace(id, &tags);
+
+        struct Collector final : TraversalCallback {
+            const Wanted *wanted = nullptr;
+            std::unordered_set<Object *> seen;
+            std::vector<Object *> matches;
+
+            void put_value(std::string_view, void *, uint32_t,
+                           const std::type_info &) override { }
+
+            void put_object(std::string_view, Object *obj, uint32_t) override {
+                if (!obj || !seen.insert(obj).second)
+                    return;
+                if (wanted->count(obj->id()))
+                    matches.push_back(obj);
+                obj->traverse(this);
+            }
+        } collector;
+        collector.wanted = &wanted;
+        // Most visited objects are shapes or instances, avoid rehashing.
+        collector.seen.reserve(2 * scene->shapes().size());
+        scene->traverse(&collector);
+
+        std::vector<std::pair<const Object *, uint32_t>> entries[3];
+        std::unordered_set<std::string_view> found;
+        for (Object *obj : collector.matches) {
+            std::string_view id = obj->id();
+            found.insert(id);
+            for (const auto &[k, sym] : *wanted.at(id)) {
+                bool ok = k == 0 ? dynamic_cast<BSDF *>(obj) != nullptr
+                        : k == 1 ? dynamic_cast<Shape *>(obj) != nullptr
+                                 : dynamic_cast<PhaseFunction *>(obj) != nullptr;
+                if (!ok)
+                    Throw("%s: no %s with id \"%s\" in the scene.", TagProps[k],
+                          DomainNames[k], id);
+                if (k == 1) {
+                    /* Hits report the shapegroup's child in si.shape, for
+                       every instance: tagging a group tags its children. */
+                    const Shape *shape = static_cast<const Shape *>(obj);
+                    if (shape->is_instance())
+                        Throw("%s: \"%s\" is an instance, tag its shapegroup "
+                              "instead.", TagProps[k], id);
+                    if (shape->is_shape_group()) {
+                        for (const auto &child : static_cast<const ShapeGroup *>(shape)->shapes())
+                            entries[k].emplace_back(child.get(), sym);
+                        continue;
+                    }
+                }
+                entries[k].emplace_back(obj, sym);
+            }
+        }
+
+        for (const auto &[id, tags] : m_tag_ids)
+            if (!found.count(id))
+                Throw("%s: no %s with id \"%s\" in the scene.", TagProps[tags[0].first],
+                      DomainNames[tags[0].first], id);
+
+        for (size_t k = 0; k < 3; ++k)
+            m_tags[k] = TagTable(std::move(entries[k]));
+    }
 
     /// Virtual destructor
     virtual ~VolumeIntegrator() {};
@@ -376,6 +513,15 @@ public:
     uint32_t m_rr_depth;
 
     std::vector<ref<Accumulator>> m_accumulators;
+
+    /// (domain, tag symbol) pairs of one object id, domains as in \ref TagProps.
+    using TagList = std::vector<std::pair<uint32_t, uint32_t>>;
+    /// Tagged object id -> its tags.
+    std::unordered_map<std::string, TagList> m_tag_ids;
+    /// Tag lookup per domain, rebuilt for each scene.
+    TagTable m_tags[3];
+
+    PathDFA m_path_dfa;
 };
 
 // MI_EXTERN_CLASS(VolumeIntegrator)
@@ -386,10 +532,10 @@ template <typename Float, typename Spectrum>
 class ParticleAccumulatorIntegrator final : public VolumeIntegrator<Float, Spectrum> {
 public:
     MI_IMPORT_BASE(VolumeIntegrator, m_samples_per_pass, m_hide_emitters,
-                    m_rr_depth, m_max_depth, m_accumulators)
+                    m_rr_depth, m_max_depth, m_accumulators, m_tags, m_path_dfa)
     MI_IMPORT_TYPES(Scene, Sensor, Film, Sampler, ImageBlock, Emitter,
                     EmitterPtr, BSDF, BSDFPtr, Shape, ShapePtr, Medium, MediumPtr,
-                    PhaseFunctionContext, Accumulator)
+                    PhaseFunctionContext, PhaseFunctionPtr, Accumulator)
 
     ParticleAccumulatorIntegrator(const Properties &props) : Base(props) {
 
@@ -490,9 +636,14 @@ public:
 
         active &= depth < m_max_depth;
 
+        // Automaton state, the path starts at the emitter.
+        UInt32 dfa_state = m_path_dfa.advance(m_path_dfa.start_state,
+                                              +PathSymbol::L, true);
+
         struct LoopState {
             Mask active;
             UInt32 depth;
+            UInt32 dfa_state;
             UInt32 periodic_count;
             Ray3f ray;
             Spectrum throughput;
@@ -500,11 +651,12 @@ public:
             Float eta;
             Sampler* sampler;
 
-            DRJIT_STRUCT(LoopState, active, depth, periodic_count, ray, \
+            DRJIT_STRUCT(LoopState, active, depth, dfa_state, periodic_count, ray, \
                 throughput, medium, eta, sampler)
         } ls = {
             active,
             depth,
+            dfa_state,
             periodic_count,
             ray,
             throughput,
@@ -519,6 +671,7 @@ public:
 
             Mask& active = ls.active;
             UInt32& depth = ls.depth;
+            UInt32& dfa_state = ls.dfa_state;
             UInt32& periodic_count = ls.periodic_count;
             Ray3f& ray = ls.ray;
             Spectrum& throughput = ls.throughput;
@@ -590,6 +743,8 @@ public:
             ev.throughput_in = throughput;
             ev.depth = depth;
             Mask active_in = active;
+            UInt32 dfa_state_in = dfa_state;
+            Mask has_event = false;
 
             /* ---------------------- Periodic boundary --------------------- */
             // Guard against getting stuck, e.g. on a ray parallel to a face
@@ -614,15 +769,25 @@ public:
             dr::masked(throughput, active_medium) *= medium_weight;
 
             dr::masked(depth, active_medium) += 1;
+            has_event |= active_medium;
+
+            PhaseFunctionPtr phase = nullptr;
+            MediumInteraction3f phase_mei = mei;
+            if (dr::any_or<true>(active_medium)) {
+                std::tie(phase, phase_mei) =
+                    mei.medium->phase_function(mei, component, active_medium);
+
+                dfa_state = m_path_dfa.advance(dfa_state, +PathSymbol::V, active_medium);
+                UInt32 tag = m_tags[2].lookup(phase, active_medium);
+                dfa_state = m_path_dfa.advance(dfa_state, tag, active_medium && tag != 0);
+            }
+
             active &= depth < (uint32_t) m_max_depth;
             active_medium &= active;
 
             /* ----------------------- Phase sampling ----------------------- */
             if (dr::any_or<true>(active_medium)) {
                 PhaseFunctionContext phase_ctx(sampler);
-                auto [phase, phase_mei] = mei.medium->phase_function(
-                    mei, component, active_medium);
-
                 auto [wo, phase_weight, phase_pdf] = phase->sample(phase_ctx, phase_mei,
                     sampler->next_1d(active_medium),
                     sampler->next_2d(active_medium),
@@ -665,6 +830,12 @@ public:
 
                 Mask non_null_bsdf = active_surface && !has_flag(bs.sampled_type, BSDFFlags::Null);
                 dr::masked(depth, non_null_bsdf) += 1;
+                has_event |= non_null_bsdf;
+
+                dfa_state = m_path_dfa.advance(dfa_state, +PathSymbol::S, non_null_bsdf);
+                for (const UInt32 &tag : { m_tags[0].lookup(bsdf, non_null_bsdf),
+                                           m_tags[1].lookup(si.shape, non_null_bsdf) })
+                    dfa_state = m_path_dfa.advance(dfa_state, tag, non_null_bsdf && tag != 0);
 
             /* ------------------------- Ray Update ------------------------- */
                 dr::masked(ray, active_surface) = si.spawn_ray(si.to_world(bs.wo));
@@ -674,19 +845,15 @@ public:
             }
 
             /* ------------------------- Accumulate ------------------------- */
-            // After the event and before Russian roulette.
-            // Guarded by the filters on the pre-event state, not by active.
+            // After the event and before Russian roulette, guarded by the
+            // automaton (pre-event state for segments), not by active.
             ev.throughput_out = throughput;
-            for (auto &acc : m_accumulators) {
-                // Null interactions are discarded, periodic bounds have to be null
-                // Note: filters to be replaced by LPE.
-                UInt32 flags = acc->filter_flags();
-                Mask pass = active_in;
-                pass &= depth_filter(ev.depth, UInt32(acc->min_depth()),
-                                     UInt32(acc->max_depth()), flags);
-                pass &= bsdf_filter(si, mei, flags);
-                pass &= shape_filter(si, mei, flags);
-                pass &= phase_filter(si, mei, flags, component);
+            UInt32 accept_event   = m_path_dfa.accepts(dfa_state, active_in && has_event),
+                   accept_segment = m_path_dfa.accepts(dfa_state_in, active_in);
+            for (size_t i = 0; i < m_accumulators.size(); ++i) {
+                Accumulator *acc = m_accumulators[i];
+                bool segment = has_flag(acc->flags(), AccumulatorFlags::Segment);
+                Mask pass = ((segment ? accept_segment : accept_event) & (1u << i)) != 0;
                 acc->accumulate(ev, Spectrum(1.f), pass);
             }
 
