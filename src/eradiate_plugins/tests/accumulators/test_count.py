@@ -14,7 +14,7 @@ LIGHT = {
 
 
 def test_construct(variant_scalar_rgb):
-    assert mi.load_dict({"type": "count"}) is not None
+    assert "CountAccumulator" in str(mi.load_dict({"type": "count"}))
     acc = mi.load_dict({"type": "count", "bbox_min": [-1] * 3, "bbox_max": [1] * 3,
                         "res_x": 2, "res_y": 3, "res_z": 4})
     assert acc.develop().shape == (2, 3, 4, 1)

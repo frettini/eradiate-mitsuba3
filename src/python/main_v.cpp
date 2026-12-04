@@ -96,7 +96,6 @@ MI_PY_DECLARE(BSDF);
 MI_PY_DECLARE(Emitter);
 MI_PY_DECLARE(Endpoint);
 MI_PY_DECLARE(Film);
-MI_PY_DECLARE(filter);
 MI_PY_DECLARE(fresnel);
 MI_PY_DECLARE(ImageBlock);
 MI_PY_DECLARE(Integrator);
@@ -229,7 +228,6 @@ NB_MODULE(MI_VARIANT_NAME, m) {
     MI_PY_IMPORT(BSDFSample);
     MI_PY_IMPORT(BSDF);
     MI_PY_IMPORT(Film);
-    MI_PY_IMPORT(filter);
     MI_PY_IMPORT(fresnel);
     MI_PY_IMPORT(ImageBlock);
     MI_PY_IMPORT(Integrator);

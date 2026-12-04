@@ -1,7 +1,6 @@
 #include <mitsuba/core/properties.h>
 #include <mitsuba/render/eradiate/accumulator.h>
 #include <mitsuba/render/eradiate/voxel_grid.h>
-#include <mitsuba/render/filter.h>
 #include <mitsuba/render/scene.h>
 #include <drjit/while_loop.h>
 
@@ -74,13 +73,12 @@ and magnitude. :meth:`develop` returns a tensor of shape
 template <typename Float, typename Spectrum>
 class VoxelFluxAccumulator final : public Accumulator<Float, Spectrum> {
 public:
-    MI_IMPORT_BASE(Accumulator, m_flags, m_filter_flags, init_data, put)
+    MI_IMPORT_BASE(Accumulator, m_flags, init_data, put)
     MI_IMPORT_TYPES(Scene)
 
     VoxelFluxAccumulator(const Properties &props) : Base(props), m_grid(props) {
         m_surface_flux = props.get<bool>("surface_flux", false);
         m_flags = +AccumulatorFlags::Segment;
-        m_filter_flags = +SensorFilterFlags::Depth;
 
         ScalarVector3u n = ScalarVector3u(m_grid.res) + 1u;
         init_data({ 2, 3, (size_t) n.x(), (size_t) n.y(), (size_t) n.z(), 1 });

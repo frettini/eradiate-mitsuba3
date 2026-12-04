@@ -2,6 +2,7 @@
 #include <mitsuba/render/scene.h>
 #include <mitsuba/render/eradiate/accumulator.h>
 #include <mitsuba/python/python.h>
+#include <nanobind/stl/string.h>
 #include <drjit/python.h>
 
 MI_PY_EXPORT(PathEvent) {
@@ -14,7 +15,8 @@ MI_PY_EXPORT(PathEvent) {
         .def_field(PathEvent, mei,            D(PathEvent, mei))
         .def_field(PathEvent, throughput_in,  D(PathEvent, throughput_in))
         .def_field(PathEvent, throughput_out, D(PathEvent, throughput_out))
-        .def_field(PathEvent, depth,          D(PathEvent, depth));
+        .def_field(PathEvent, depth,          D(PathEvent, depth))
+        .def_repr(PathEvent);
 
     MI_PY_DRJIT_STRUCT(pe, PathEvent, segment, si, mei, throughput_in,
                        throughput_out, depth);

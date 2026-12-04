@@ -57,11 +57,15 @@ Particle tracer (:monosp:`paccumulator`)
      generated from within the box.
    - |exposed|
 
- * - lpe_bsdf_tags, lpe_shape_tags, lpe_phase_tags
+ * - lpe_tags
    - |string|
    - Tags of BSDFs, shapes and phase functions, given by object id as
-     ``"name:id1,id2;name2:id3"``. A tag name may appear in several of these
-     properties. (Default: no tags)
+     ``"name:id1,id2;name2:id3"``. An id has at most one tag and must not be
+     shared by objects of different types. Tagging a shapegroup tags its
+     shapes. Load the scene with ``optimize=False``: otherwise the parser
+     merges identical BSDFs and phase functions, keeping only the first id,
+     and merges meshes sharing a BSDF into one mesh without an id.
+     (Default: no tags)
 
  * - (Nested plugins)
    - |accumulator|
@@ -78,7 +82,8 @@ extremum structures.
 
 Each light path is read as a string of symbols: ``L`` at the emitter, ``S`` at
 each non-null surface event and ``V`` at each medium event, each followed by
-the tags of the objects involved (BSDF tag, then shape tag). Null BSDF events
+the tags of the objects involved (BSDF tag, then shape tag unless it is the
+same tag). Null BSDF events
 and periodic boundary crossings push nothing. A single automaton over these
 symbols, shared by all accumulators, decides which ones record:
 
@@ -129,12 +134,8 @@ public:
                     m_render_timer, m_hide_emitters)
     MI_IMPORT_TYPES(Scene, Sensor, Film, BSDF, BSDFPtr, ImageBlock, Sampler,
                      EmitterPtr, Accumulator, Shape, ShapeGroup, PhaseFunction)
-    using PathDFA = mitsuba::PathDFA<Float, Spectrum>;
-    using TagTable   = mitsuba::TagTable<Float, Spectrum>;
-
-    /// Tag properties, one per domain: BSDF, shape, phase function.
-    static constexpr const char *TagProps[3] = { "lpe_bsdf_tags", "lpe_shape_tags",
-                                                 "lpe_phase_tags" };
+    using PathDFA  = PathDFA<Float, Spectrum>;
+    using TagTable = TagTable<Float, Spectrum>;
 
     /// Trace one light path per lane and pass its segments to the accumulators.
     virtual void sample(const Scene *scene, Sensor *sensor,
@@ -376,39 +377,37 @@ public:
             if (Accumulator *acc = prop.try_get<Accumulator>())
                 m_accumulators.push_back(acc);
 
-        // Tags: "name:id1,id2;name2:id3", symbols shared across domains.
+        // Tags: "name:id1,id2;name2:id3".
         constexpr std::string_view ws = " \t\r\n";
         std::unordered_map<std::string, uint32_t> tag_symbols;
         uint32_t next_symbol = +PathSymbol::FirstTag;
 
-        for (size_t k = 0; k < 3; ++k) {
-            std::string_view tag_str = props.get<std::string_view>(TagProps[k], "");
+        std::string_view tag_str = props.get<std::string_view>("lpe_tags", "");
+        for (const std::string &token : string::tokenize(tag_str, ";")) {
+            // retrieve tag:id separator.
+            std::string group = string::trim(token, ws);
+            if (group.empty())
+                continue;
+            size_t colon = group.find(':');
 
-            for (const std::string &token : string::tokenize(tag_str, ";")) {
-                // retrieve tag:id separator.
-                std::string group = string::trim(token, ws);
-                if (group.empty())
-                    continue;
-                size_t colon = group.find(':');
+            // retrieve tag and ids.
+            std::string tag = string::trim(group.substr(0, colon), ws);
+            std::vector<std::string> ids;
+            if (colon != std::string::npos)
+                ids = string::tokenize(group.substr(colon + 1), ", \t\r\n");
 
-                // retrieve tag and ids.
-                std::string tag = string::trim(group.substr(0, colon), ws);
-                std::vector<std::string> ids;
-                if (colon != std::string::npos)
-                    ids = string::tokenize(group.substr(colon + 1), ", \t\r\n");
+            if (tag.empty() || ids.empty())
+                Throw("lpe_tags: invalid entry \"%s\", expected \"tag:id1,id2,...\"", group);
 
-                if (tag.empty() || ids.empty())
-                    Throw("%s: invalid entry \"%s\", expected \"tag:id1,id2,...\"", TagProps[k], group);
+            // get the tag symbol if it exists, otherwise increment next_symbol
+            auto [it, inserted] = tag_symbols.try_emplace(tag, next_symbol);
+            if (inserted)
+                ++next_symbol;
 
-                // get the tag symbol if it exists, otherwise increment next_symbol
-                auto [it, inserted] = tag_symbols.try_emplace(tag, next_symbol);
-                if (inserted)
-                    ++next_symbol;
-
-                uint32_t sym = it->second;
-                for (const std::string &id : ids)
-                    m_tag_ids[id].emplace_back((uint32_t) k, sym);
-            }
+            uint32_t sym = it->second;
+            for (const std::string &id : ids)
+                if (!m_tag_ids.try_emplace(id, sym).second && m_tag_ids[id] != sym)
+                    Throw("lpe_tags: id \"%s\" has several tags.", id);
         }
 
         // Bit i of the accept mask is accumulator i.
@@ -422,14 +421,11 @@ public:
 
     /// Resolve the tagged object ids in the scene graph.
     void build_tag_tables(Scene *scene) {
-        static constexpr const char *DomainNames[3] = { "BSDF", "shape", "phase function" };
+        // Cast ids to string_views to allow for object lookup (wanted->count).
+        using Wanted = std::unordered_map<std::string_view, uint32_t>;
+        Wanted wanted(m_tag_ids.begin(), m_tag_ids.end());
 
-        // Walk the scene once, keeping only the objects whose id is tagged.
-        using Wanted = std::unordered_map<std::string_view, const TagList *>;
-        Wanted wanted;
-        for (const auto &[id, tags] : m_tag_ids)
-            wanted.emplace(id, &tags);
-
+        // Collect objects that appear in the tag table.
         struct Collector final : TraversalCallback {
             const Wanted *wanted = nullptr;
             std::unordered_set<Object *> seen;
@@ -447,43 +443,50 @@ public:
             }
         } collector;
         collector.wanted = &wanted;
-        // Most visited objects are shapes or instances, avoid rehashing.
+        // Rough estimate size reservation 
         collector.seen.reserve(2 * scene->shapes().size());
         scene->traverse(&collector);
 
+        // One table per pointer type, an entry is (obj*, sym)
         std::vector<std::pair<const Object *, uint32_t>> entries[3];
-        std::unordered_set<std::string_view> found;
+        // Table of each found id, an id cannot be shared between two domains.
+        std::unordered_map<std::string_view, size_t> found;
         for (Object *obj : collector.matches) {
             std::string_view id = obj->id();
-            found.insert(id);
-            for (const auto &[k, sym] : *wanted.at(id)) {
-                bool ok = k == 0 ? dynamic_cast<BSDF *>(obj) != nullptr
-                        : k == 1 ? dynamic_cast<Shape *>(obj) != nullptr
-                                 : dynamic_cast<PhaseFunction *>(obj) != nullptr;
-                if (!ok)
-                    Throw("%s: no %s with id \"%s\" in the scene.", TagProps[k],
-                          DomainNames[k], id);
-                if (k == 1) {
-                    /* Hits report the shapegroup's child in si.shape, for
-                       every instance: tagging a group tags its children. */
-                    const Shape *shape = static_cast<const Shape *>(obj);
-                    if (shape->is_instance())
-                        Throw("%s: \"%s\" is an instance, tag its shapegroup "
-                              "instead.", TagProps[k], id);
-                    if (shape->is_shape_group()) {
-                        for (const auto &child : static_cast<const ShapeGroup *>(shape)->shapes())
-                            entries[k].emplace_back(child.get(), sym);
-                        continue;
-                    }
-                }
-                entries[k].emplace_back(obj, sym);
+            uint32_t sym = wanted.at(id);
+            size_t k;
+            switch (obj->type()) {
+                case ObjectType::BSDF:          k = 0; break;
+                case ObjectType::Shape:         k = 1; break;
+                case ObjectType::PhaseFunction: k = 2; break;
+                default:
+                    Throw("lpe_tags: \"%s\" is not a BSDF, shape or phase "
+                          "function.", id);
             }
+
+            if (!found.try_emplace(id, k).second && found[id] != k)
+                Throw("lpe_tags: id \"%s\" is shared by objects of different "
+                      "types.", id);
+
+            if (k == 1) {
+                const Shape *shape = static_cast<const Shape *>(obj);
+                if (shape->is_instance())
+                    Throw("lpe_tags: \"%s\" is an instance, tag its shapegroup "
+                          "instead.", id);
+                // Surface Interactions report the children's shape, so they need to be added to the list.
+                if (shape->is_shape_group()) {
+                    for (const auto &child : static_cast<const ShapeGroup *>(shape)->shapes())
+                        entries[k].emplace_back(child.get(), sym);
+                    continue;
+                }
+            }
+
+            entries[k].emplace_back(obj, sym);
         }
 
-        for (const auto &[id, tags] : m_tag_ids)
+        for (const auto &[id, sym] : m_tag_ids)
             if (!found.count(id))
-                Throw("%s: no %s with id \"%s\" in the scene.", TagProps[tags[0].first],
-                      DomainNames[tags[0].first], id);
+                Throw("lpe_tags: no object with id \"%s\" in the scene.", id);
 
         for (size_t k = 0; k < 3; ++k)
             m_tags[k] = TagTable(std::move(entries[k]));
@@ -512,13 +515,13 @@ public:
     /// Depth to begin using russian roulette
     uint32_t m_rr_depth;
 
+    /// Objects in which quantities are accumulated
     std::vector<ref<Accumulator>> m_accumulators;
 
-    /// (domain, tag symbol) pairs of one object id, domains as in \ref TagProps.
-    using TagList = std::vector<std::pair<uint32_t, uint32_t>>;
-    /// Tagged object id -> its tags.
-    std::unordered_map<std::string, TagList> m_tag_ids;
-    /// Tag lookup per domain, rebuilt for each scene.
+    /// Tagged object id to tag symbol.
+    std::unordered_map<std::string, uint32_t> m_tag_ids;
+
+    /// Tag lookup of BSDFs, shapes and phase functions, rebuilt for each scene.
     TagTable m_tags[3];
 
     PathDFA m_path_dfa;
@@ -833,9 +836,12 @@ public:
                 has_event |= non_null_bsdf;
 
                 dfa_state = m_path_dfa.advance(dfa_state, +PathSymbol::S, non_null_bsdf);
-                for (const UInt32 &tag : { m_tags[0].lookup(bsdf, non_null_bsdf),
-                                           m_tags[1].lookup(si.shape, non_null_bsdf) })
-                    dfa_state = m_path_dfa.advance(dfa_state, tag, non_null_bsdf && tag != 0);
+                // A tag on both the BSDF and the shape is pushed once.
+                UInt32 bsdf_tag  = m_tags[0].lookup(bsdf, non_null_bsdf),
+                       shape_tag = m_tags[1].lookup(si.shape, non_null_bsdf);
+                dfa_state = m_path_dfa.advance(dfa_state, bsdf_tag, non_null_bsdf && bsdf_tag != 0);
+                dfa_state = m_path_dfa.advance(dfa_state, shape_tag,
+                                               non_null_bsdf && shape_tag != 0 && shape_tag != bsdf_tag);
 
             /* ------------------------- Ray Update ------------------------- */
                 dr::masked(ray, active_surface) = si.spawn_ray(si.to_world(bs.wo));

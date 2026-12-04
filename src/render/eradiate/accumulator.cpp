@@ -5,7 +5,7 @@ NAMESPACE_BEGIN(mitsuba)
 
 MI_VARIANT Accumulator<Float, Spectrum>::Accumulator(const Properties &props)
     : JitObject<Accumulator>(props.id()),
-      m_flags(+AccumulatorFlags::Event), m_filter_flags(0) {
+      m_flags(+AccumulatorFlags::Event) {
     int min_depth = props.get<int>("min_depth", 0);
     int max_depth = props.get<int>("max_depth", -1);
 

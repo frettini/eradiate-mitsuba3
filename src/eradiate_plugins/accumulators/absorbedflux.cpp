@@ -1,7 +1,6 @@
 #include <mitsuba/core/properties.h>
 #include <mitsuba/render/eradiate/accumulator.h>
 #include <mitsuba/render/eradiate/voxel_grid.h>
-#include <mitsuba/render/filter.h>
 #include <mitsuba/render/scene.h>
 
 NAMESPACE_BEGIN(mitsuba)
@@ -26,8 +25,9 @@ Absorbed flux accumulator (:monosp:`absorbedflux`)
 
  * - min_depth, max_depth
    - |int|
-   - Only events with ``min_depth <= depth < max_depth`` are recorded
-     (``max_depth = -1`` is infinite). (Default: 0, -1)
+   - Only events with ``min_depth <= depth < max_depth`` on untagged objects
+     are recorded (``max_depth = -1`` is infinite, tags are set on the
+     :ref:`paccumulator <integrator-paccumulator>` integrator). (Default: 0, -1)
 
 Measures the flux absorbed by surface interactions in a voxel grid, as the
 difference between the throughput arriving at and leaving each interaction.
@@ -54,11 +54,10 @@ then needed for a proper estimate. :meth:`develop` returns a tensor of shape
 template <typename Float, typename Spectrum>
 class AbsorbedFluxAccumulator final : public Accumulator<Float, Spectrum> {
 public:
-    MI_IMPORT_BASE(Accumulator, m_filter_flags, init_data, put)
+    MI_IMPORT_BASE(Accumulator, init_data, put)
     MI_IMPORT_TYPES(Scene)
 
     AbsorbedFluxAccumulator(const Properties &props) : Base(props), m_grid(props) {
-        m_filter_flags = +SensorFilterFlags::Surface | +SensorFilterFlags::Exclusive;
         init_data({ (size_t) m_grid.res.x(), (size_t) m_grid.res.y(),
                     (size_t) m_grid.res.z(), 1 });
     }

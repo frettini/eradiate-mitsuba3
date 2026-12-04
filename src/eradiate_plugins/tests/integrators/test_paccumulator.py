@@ -132,18 +132,32 @@ def test_tags(variants_all_rgb):
     ref = render()
     assert dr.sum(ref["count"], axis=None) > 0
 
-    for tags in [{"lpe_bsdf_tags": "t:floor_bsdf"}, {"lpe_shape_tags": " t : floor ;"},
-                 {"lpe_bsdf_tags": "\n  t:\n    floor_bsdf,\n  ;\n"}]:
-        res = render(**tags)
+    for tags in ["t:floor_bsdf", " t : floor ;", "\n  t:\n    floor_bsdf,\n  ;\n",
+                 "t:floor,floor_bsdf"]:
+        res = render(lpe_tags=tags)
         assert dr.all(res["count"] == 0, axis=None)
         assert dr.allclose(res["flux"], ref["flux"])
 
-    with pytest.raises(RuntimeError) as e:
-        render(lpe_bsdf_tags="t:floor")
     # AD variants wrap render errors in a custom-op error
-    assert 'no BSDF with id "floor"' in str(e.value.__cause__ or e.value)
+    for tags, msg in [("t:nope", 'no object with id "nope"'),
+                      ("t:light", '"light" is not a BSDF')]:
+        with pytest.raises(RuntimeError) as e:
+            render(lpe_tags=tags)
+        assert msg in str(e.value.__cause__ or e.value)
     with pytest.raises(RuntimeError, match="invalid entry"):
-        render(lpe_phase_tags="t")
+        render(lpe_tags="t")
+    with pytest.raises(RuntimeError, match="several tags"):
+        render(lpe_tags="t:floor;u:floor")
+
+
+def test_tags_shared_id(variant_scalar_rgb):
+    # A nested object without an id takes its key as id: shape and BSDF are both "x".
+    objects = {
+        "light": {"type": "directional", "direction": [0, 0, -1]},
+        "x": {"type": "rectangle", "x": {"type": "diffuse"}},
+    }
+    with pytest.raises(RuntimeError, match="different types"):
+        render_accumulator({"type": "count"}, objects, spp=1, integrator={"lpe_tags": "t:x"})
 
 
 def test_phase_tags(variant_scalar_mono):
@@ -158,7 +172,7 @@ def test_phase_tags(variant_scalar_mono):
     }
     ref = render_accumulator({"type": "count"}, objects, spp=100)
     res = render_accumulator({"type": "count"}, objects, spp=100,
-                             integrator={"lpe_phase_tags": "fog:fog_phase"})
+                             integrator={"lpe_tags": "fog:fog_phase"})
     assert dr.sum(ref, axis=None) > 0
     assert dr.all(res == 0, axis=None)
 
@@ -179,8 +193,8 @@ def test_shapegroup_tags(variants_all_rgb):
 
     assert dr.sum(render(), axis=None) > 0
     for tags in ["t:group", "t:leaf"]:
-        assert dr.all(render(lpe_shape_tags=tags) == 0, axis=None)
+        assert dr.all(render(lpe_tags=tags) == 0, axis=None)
 
     with pytest.raises(RuntimeError) as e:
-        render(lpe_shape_tags="t:inst_a")
+        render(lpe_tags="t:inst_a")
     assert "is an instance" in str(e.value.__cause__ or e.value)

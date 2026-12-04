@@ -106,7 +106,6 @@ public:
     /// \ref AccumulatorFlags of this accumulator.
     uint32_t flags() const { return m_flags; }
 
-    uint32_t filter_flags() const { return m_filter_flags; }
     uint32_t min_depth() const { return m_min_depth; }
     uint32_t max_depth() const { return m_max_depth; }
 
@@ -136,8 +135,7 @@ protected:
     /// \ref AccumulatorFlags, \c Event unless set by the plugin.
     uint32_t m_flags;
 
-    /// \c SensorFilterFlags used by the integrator.
-    uint32_t m_filter_flags;
+    /// Depth range recorded, see the plugins' \c min_depth and \c max_depth.
     uint32_t m_min_depth;
     uint32_t m_max_depth;
 

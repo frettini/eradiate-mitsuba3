@@ -41,7 +41,7 @@ into the outgoing hemisphere. This material is two-sided.
 template <typename Float, typename Spectrum>
 class BilambertianBSDF final : public BSDF<Float, Spectrum> {
 public:
-    MI_IMPORT_BASE(BSDF, m_flags, m_components, m_filter)
+    MI_IMPORT_BASE(BSDF, m_flags, m_components)
     MI_IMPORT_TYPES(Texture)
 
     BilambertianBSDF(const Properties &props) : Base(props) {
@@ -212,7 +212,6 @@ public:
     }
     
     void traverse(TraversalCallback *cb) override {
-        Base::traverse(cb);
         cb->put("reflectance", m_reflectance.get(), ParamFlags::Differentiable);
         cb->put("transmittance", m_transmittance.get(), ParamFlags::Differentiable);
     }

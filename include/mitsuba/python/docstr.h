@@ -595,15 +595,11 @@ static const char *__doc_mitsuba_Accumulator_develop =
 R"doc(Return the accumulated data divided by the number of paths (zeros if
 no path was traced).)doc";
 
-static const char *__doc_mitsuba_Accumulator_filter_flags = R"doc()doc";
-
 static const char *__doc_mitsuba_Accumulator_flags = R"doc(AccumulatorFlags of this accumulator.)doc";
 
 static const char *__doc_mitsuba_Accumulator_init_data = R"doc(Allocate zero-initialised storage of the given shape.)doc";
 
 static const char *__doc_mitsuba_Accumulator_m_data = R"doc()doc";
-
-static const char *__doc_mitsuba_Accumulator_m_filter_flags = R"doc(``SensorFilterFlags`` used by the integrator.)doc";
 
 static const char *__doc_mitsuba_Accumulator_m_flags = R"doc(AccumulatorFlags, ``Event`` unless set by the plugin.)doc";
 
@@ -1253,8 +1249,6 @@ Parameter ``sample2``:
     A uniformly distributed sample on :math:`[0,1]^2`. It is used to
     generate the sampled direction.)doc";
 
-static const char *__doc_mitsuba_BSDF_filter = R"doc(Flags for all components combined.)doc";
-
 static const char *__doc_mitsuba_BSDF_flags = R"doc(Flags for all components combined.)doc";
 
 static const char *__doc_mitsuba_BSDF_flags_2 = R"doc(Flags for a specific component of this BSDF.)doc";
@@ -1266,8 +1260,6 @@ Parameter ``name``:
     Name of the attribute)doc";
 
 static const char *__doc_mitsuba_BSDF_m_components = R"doc(Flags for each component of this BSDF.)doc";
-
-static const char *__doc_mitsuba_BSDF_m_filter = R"doc(Filter type for this BSDF)doc";
 
 static const char *__doc_mitsuba_BSDF_m_flags = R"doc(Combined flags for all components of this BSDF.)doc";
 
@@ -1356,8 +1348,6 @@ Returns:
     interaction shading frame.)doc";
 
 static const char *__doc_mitsuba_BSDF_to_string = R"doc(Return a human-readable representation of the BSDF)doc";
-
-static const char *__doc_mitsuba_BSDF_traverse = R"doc(//! @})doc";
 
 static const char *__doc_mitsuba_BSDF_traverse_1_cb_ro = R"doc()doc";
 
@@ -4467,14 +4457,6 @@ static const char *__doc_mitsuba_FilterBoundaryCondition_Repeat = R"doc(Assume t
 
 static const char *__doc_mitsuba_FilterBoundaryCondition_Zero = R"doc(Assume that the input function is zero outside of the defined domain)doc";
 
-static const char *__doc_mitsuba_FilterType =
-R"doc(This enum is used to specify whether a feature contributes to the path
-interaction or not.)doc";
-
-static const char *__doc_mitsuba_FilterType_Ignore = R"doc()doc";
-
-static const char *__doc_mitsuba_FilterType_Include = R"doc()doc";
-
 static const char *__doc_mitsuba_Formatter =
 R"doc(Abstract interface for converting log information into a human-
 readable format)doc";
@@ -7434,8 +7416,6 @@ Returns:
     The value and the sampling PDF of the phase function in direction
     wo)doc";
 
-static const char *__doc_mitsuba_PhaseFunction_filter = R"doc(Flags for all components combined.)doc";
-
 static const char *__doc_mitsuba_PhaseFunction_flags = R"doc(Flags for this phase function.)doc";
 
 static const char *__doc_mitsuba_PhaseFunction_flags_2 = R"doc(Flags for a specific component of this phase function.)doc";
@@ -7461,8 +7441,6 @@ Returns:
 static const char *__doc_mitsuba_PhaseFunction_get_flags = R"doc(Return type of phase function)doc";
 
 static const char *__doc_mitsuba_PhaseFunction_m_components = R"doc(Flags for each component of this phase function.)doc";
-
-static const char *__doc_mitsuba_PhaseFunction_m_filter = R"doc(Filter type for this Phase function)doc";
 
 static const char *__doc_mitsuba_PhaseFunction_m_flags = R"doc(Type of phase function (e.g. anisotropic))doc";
 
@@ -7515,8 +7493,6 @@ Returns:
 static const char *__doc_mitsuba_PhaseFunction_set_flags = R"doc(Set type of phase function)doc";
 
 static const char *__doc_mitsuba_PhaseFunction_to_string = R"doc(Return a human-readable representation of the phase function)doc";
-
-static const char *__doc_mitsuba_PhaseFunction_traverse = R"doc(//! @})doc";
 
 static const char *__doc_mitsuba_PhaseFunction_type = R"doc()doc";
 
@@ -9887,26 +9863,6 @@ static const char *__doc_mitsuba_Sensor_9 = R"doc()doc";
 
 static const char *__doc_mitsuba_Sensor_10 = R"doc()doc";
 
-static const char *__doc_mitsuba_SensorFilterFlags =
-R"doc(This list of flags is used to control which filters are used for a
-given sensor.)doc";
-
-static const char *__doc_mitsuba_SensorFilterFlags_All = R"doc()doc";
-
-static const char *__doc_mitsuba_SensorFilterFlags_BSDF = R"doc()doc";
-
-static const char *__doc_mitsuba_SensorFilterFlags_Depth = R"doc()doc";
-
-static const char *__doc_mitsuba_SensorFilterFlags_Exclusive = R"doc()doc";
-
-static const char *__doc_mitsuba_SensorFilterFlags_None = R"doc()doc";
-
-static const char *__doc_mitsuba_SensorFilterFlags_Phase = R"doc()doc";
-
-static const char *__doc_mitsuba_SensorFilterFlags_Shape = R"doc()doc";
-
-static const char *__doc_mitsuba_SensorFilterFlags_Surface = R"doc()doc";
-
 static const char *__doc_mitsuba_Sensor_Sensor = R"doc(This is both a class and the base of various Mitsuba plugins)doc";
 
 static const char *__doc_mitsuba_Sensor_class_name = R"doc()doc";
@@ -10496,8 +10452,6 @@ static const char *__doc_mitsuba_Shape_exterior_medium = R"doc(Return the medium
 
 static const char *__doc_mitsuba_Shape_exterior_medium_2 = R"doc()doc";
 
-static const char *__doc_mitsuba_Shape_filter = R"doc(Return the filter type.)doc";
-
 static const char *__doc_mitsuba_Shape_get_children_string = R"doc()doc";
 
 static const char *__doc_mitsuba_Shape_has_attribute =
@@ -10552,8 +10506,6 @@ static const char *__doc_mitsuba_Shape_m_discontinuity_types = R"doc()doc";
 static const char *__doc_mitsuba_Shape_m_emitter = R"doc()doc";
 
 static const char *__doc_mitsuba_Shape_m_exterior_medium = R"doc()doc";
-
-static const char *__doc_mitsuba_Shape_m_filter = R"doc()doc";
 
 static const char *__doc_mitsuba_Shape_m_initialized = R"doc(True if the shape has called initialize() at least once)doc";
 
@@ -12745,10 +12697,6 @@ if this is required by the BSDF (e.g. for texture filtering).
 
 Implementation in 'bsdf.h')doc";
 
-static const char *__doc_mitsuba_bsdf_filter =
-R"doc(BSDF filter Test that the interaction is a surface interaction and
-that the bsdf at interaction has a filter type equal to Include.)doc";
-
 static const char *__doc_mitsuba_cie1931_xyz =
 R"doc(Evaluate the CIE 1931 XYZ color matching functions given a wavelength
 in nanometers)doc";
@@ -12797,10 +12745,6 @@ Apart from the obvious usecase as a depolarizing Mueller matrix (e.g.
 for a Lambertian diffuse material), this is also currently used in
 many BSDFs and emitters where it is not clear how they should interact
 with polarization.)doc";
-
-static const char *__doc_mitsuba_depth_filter =
-R"doc(Depth filter Tests that the current depth is within the specific
-minimum and maximum depth.)doc";
 
 static const char *__doc_mitsuba_detail_CIE1932Tables =
 R"doc(Struct carrying color space tables with fits for cie1931_xyz and
@@ -14427,11 +14371,6 @@ static const char *__doc_mitsuba_perspective_projection =
 R"doc(Helper function to create a perspective projection transformation
 matrix)doc";
 
-static const char *__doc_mitsuba_phase_filter =
-R"doc(Phase filter Test that the interaction is a medium interaction and
-that the phase at interaction has a filter type equal to Include.
-``component`` selects the phase function of overlapping media.)doc";
-
 static const char *__doc_mitsuba_plugin_type_name = R"doc(Get the XML tag name for an ObjectType (e.g. "scene", "bsdf"))doc";
 
 static const char *__doc_mitsuba_property_type_name = R"doc(Turn a Properties::Type enumeration value into string form)doc";
@@ -14726,10 +14665,6 @@ Returns:
     normals)doc";
 
 static const char *__doc_mitsuba_sggx_sample_2 = R"doc()doc";
-
-static const char *__doc_mitsuba_shape_filter =
-R"doc(Shape filter Test that the interaction is a surface interaction and
-that the shape at interaction has a filter type equal to Include.)doc";
 
 static const char *__doc_mitsuba_sobol_2 = R"doc(Sobol' radical inverse in base 2)doc";
 
