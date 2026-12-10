@@ -107,7 +107,9 @@ add_library(mitsuba-render OBJECT
                             ${ER_INC}/extremum_segment.h
   ${ER_SRC}/accumulator.cpp ${ER_INC}/accumulator.h
                             ${ER_INC}/voxel_grid.h
-                            
+  ${ER_SRC}/lpe.cpp         ${ER_INC}/lpe.h
+                            ${ER_INC}/path_matcher.h
+
   ${LIBRENDER_EXTRA_SRC}
 )
 

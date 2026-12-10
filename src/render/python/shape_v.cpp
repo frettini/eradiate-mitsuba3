@@ -236,6 +236,9 @@ template <typename Ptr, typename Cls> void bind_shape_generic(Cls &cls) {
                 return shape->surface_area();
             },
             D(Shape, surface_area))
+// #ERADIATE_CHANGE_BEGIN: LPE
+        .def("tag", [](Ptr ptr) { return ptr->tag(); }, D(Shape, tag))
+// #ERADIATE_CHANGE_END
        .def("has_flipped_normals",
             [](Ptr shape) {
                 return shape->has_flipped_normals();
@@ -331,6 +334,9 @@ MI_PY_EXPORT(Shape) {
         .def_method(Shape, add_texture_attribute, "name"_a, "texture"_a)
         .def("texture_attribute", nb::overload_cast<std::string_view>(
             &Shape::texture_attribute), D(Shape, texture_attribute), "name"_a)
+// #ERADIATE_CHANGE_BEGIN: LPE
+        .def("set_tag", &Shape::set_tag, "tag"_a, D(Shape, set_tag))
+// #ERADIATE_CHANGE_END
         .def_method(Shape, remove_attribute, "name"_a)
         .def_method(Shape, is_mesh)
         .def_method(Shape, parameters_grad_enabled)

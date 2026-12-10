@@ -25,13 +25,19 @@ Count accumulator (:monosp:`count`)
 
  * - min_depth, max_depth
    - |int|
-   - Only events with ``min_depth <= depth < max_depth`` on untagged objects
-     are counted (``max_depth = -1`` is infinite, tags are set on the
-     :ref:`paccumulator <integrator-paccumulator>` integrator). (Default: 0, -1)
+   - Only events with ``min_depth <= depth < max_depth`` are counted
+     (``max_depth = -1`` is infinite). (Default: 0, -1)
+
+ * - lpe
+   - |string|
+   - Light path expression of the events recorded. (Default: ``.*L``)
 
 Counts the non-null interactions in a voxel grid, weighted by the
 accumulation weight (1 when not connected to a sensor). :meth:`develop` returns
 a tensor of shape ``[res_x, res_y, res_z, 1]``.
+
+.. note::
+    Compatible with light tracer :ref:`paccumulator <integrator-paccumulator>`.
 
 .. tabs::
     .. code-tab::  xml
@@ -63,8 +69,8 @@ public:
 
     void set_scene(const Scene *scene) override { m_grid.init(scene->bbox()); }
 
-    void accumulate(const PathEvent &ev, const Spectrum &weight,
-                    Mask active) override {
+    void accumulate_impl(const PathEvent &ev, const Spectrum &weight,
+                         Mask active) override {
         const SurfaceInteraction3f &si = ev.si;
         const MediumInteraction3f &mei = ev.mei;
         active &= si.is_valid() || mei.is_valid();

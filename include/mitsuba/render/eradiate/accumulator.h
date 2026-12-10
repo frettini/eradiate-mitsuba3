@@ -80,15 +80,17 @@ public:
     virtual void set_scene(const Scene *scene);
 
     /**
-     * \brief Record one path event.
+     * \brief Record one path event if <tt>min_depth <= ev.depth < max_depth</tt>.
      *
      * \param ev      The path segment and its end event.
      * \param weight  Weight of the NEE connection to a sensor, 1 when the
      *                event is not connected to a sensor.
      * \param active  Lanes to accumulate.
      */
-    virtual void accumulate(const PathEvent &ev, const Spectrum &weight,
-                            Mask active) = 0;
+    void accumulate(const PathEvent &ev, const Spectrum &weight, Mask active) {
+        active &= ev.depth >= m_min_depth && ev.depth < m_max_depth;
+        accumulate_impl(ev, weight, active);
+    }
 
     /// Return the accumulated data divided by the number of paths (zeros if
     /// no path was traced).
@@ -106,8 +108,14 @@ public:
     /// \ref AccumulatorFlags of this accumulator.
     uint32_t flags() const { return m_flags; }
 
+    /// Smallest depth recorded.
     uint32_t min_depth() const { return m_min_depth; }
+
+    /// Depth recorded up to (excluded), 2^32 - 1 if infinite.
     uint32_t max_depth() const { return m_max_depth; }
+
+    /// Light path expression of what this accumulator records.
+    const std::string &lpe() const { return m_lpe; }
 
     void traverse(TraversalCallback *cb) override;
 
@@ -115,6 +123,10 @@ public:
 
 protected:
     Accumulator(const Properties &props);
+
+    /// Record one path event, called by \ref accumulate on the lanes in the depth range.
+    virtual void accumulate_impl(const PathEvent &ev, const Spectrum &weight,
+                                 Mask active) = 0;
 
     /// Allocate zero-initialised storage of the given shape.
     void init_data(std::initializer_list<size_t> shape);
@@ -135,9 +147,9 @@ protected:
     /// \ref AccumulatorFlags, \c Event unless set by the plugin.
     uint32_t m_flags;
 
-    /// Depth range recorded, see the plugins' \c min_depth and \c max_depth.
     uint32_t m_min_depth;
     uint32_t m_max_depth;
+    std::string m_lpe;
 
 #if !defined(__GNUC__) && !defined(__clang__)
 private:

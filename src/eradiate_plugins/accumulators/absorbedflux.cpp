@@ -25,9 +25,12 @@ Absorbed flux accumulator (:monosp:`absorbedflux`)
 
  * - min_depth, max_depth
    - |int|
-   - Only events with ``min_depth <= depth < max_depth`` on untagged objects
-     are recorded (``max_depth = -1`` is infinite, tags are set on the
-     :ref:`paccumulator <integrator-paccumulator>` integrator). (Default: 0, -1)
+   - Only events with ``min_depth <= depth < max_depth`` are recorded
+     (``max_depth = -1`` is infinite). (Default: 0, -1)
+
+ * - lpe
+   - |string|
+   - Light Path Expression of the events recorded, . (Default: ``.*L``)
 
 Measures the flux absorbed by surface interactions in a voxel grid, as the
 difference between the throughput arriving at and leaving each interaction.
@@ -35,6 +38,9 @@ Compatible with any BSDF, but BSDFs whose sampling is not proportional to the
 cosine-weighted BSDF can produce negative values per sample. More samples are
 then needed for a proper estimate. :meth:`develop` returns a tensor of shape
 ``[res_x, res_y, res_z, 1]``.
+
+.. note::
+    Compatible with light tracer :ref:`paccumulator <integrator-paccumulator>`.
 
 .. tabs::
     .. code-tab::  xml
@@ -64,8 +70,8 @@ public:
 
     void set_scene(const Scene *scene) override { m_grid.init(scene->bbox()); }
 
-    void accumulate(const PathEvent &ev, const Spectrum &weight,
-                    Mask active) override {
+    void accumulate_impl(const PathEvent &ev, const Spectrum &weight,
+                         Mask active) override {
         // Only surface events: the segment may end on a medium interaction first
         active &= ev.si.is_valid() && ev.si.t < ev.mei.t;
 

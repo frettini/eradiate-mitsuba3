@@ -5,7 +5,8 @@ NAMESPACE_BEGIN(mitsuba)
 
 MI_VARIANT Accumulator<Float, Spectrum>::Accumulator(const Properties &props)
     : JitObject<Accumulator>(props.id()),
-      m_flags(+AccumulatorFlags::Event) {
+      m_flags(+AccumulatorFlags::Event),
+      m_lpe(props.get<std::string_view>("lpe", ".*L")) {
     int min_depth = props.get<int>("min_depth", 0);
     int max_depth = props.get<int>("max_depth", -1);
 

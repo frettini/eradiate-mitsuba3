@@ -198,6 +198,19 @@ public:
         return m_components.size();
     }
 
+// #ERADIATE_CHANGE_BEGIN: LPE
+    /**
+     * \brief Phase function tag, 0 if untagged.
+     *
+     * Index into the scene's tag names (see <tt>Scene::tag_name</tt>), set by
+     * the scene from its \c tags property.
+     */
+    uint32_t tag(Mask /*active*/ = true) const { return m_tag; }
+
+    /// Set the tag of this phase function.
+    void set_tag(uint32_t tag) { m_tag = tag; }
+// #ERADIATE_CHANGE_END
+
     /// Return a human-readable representation of the phase function
     std::string to_string() const override = 0;
 
@@ -272,10 +285,13 @@ protected:
 
     /// Flags for each component of this phase function.
     std::vector<uint32_t> m_components;
-    // #ERADIATE_CHANGE_BEGIN: DDIS
+    // #ERADIATE_CHANGE_BEGIN: DDIS && LPE
     /// Number of nodes to regularly discretize the cos theta dimension in \ref accumulate_envelope
     size_t m_node_count;
-    // #ERADIATE_CHANGE_END
+
+    /// Scene tag, 0 if untagged
+    uint32_t m_tag = 0;
+// #ERADIATE_CHANGE_END
 };
 
 MI_VARIANT
@@ -309,7 +325,8 @@ DRJIT_CALL_TEMPLATE_BEGIN(mitsuba::PhaseFunction)
     DRJIT_CALL_METHOD(max_projected_area)
     DRJIT_CALL_GETTER(flags)
     DRJIT_CALL_GETTER(component_count)
-// #ERADIATE_CHANGE_BEGIN: DDIS
+// #ERADIATE_CHANGE_BEGIN: DDIS && LPE
+    DRJIT_CALL_GETTER(tag)
     DRJIT_CALL_METHOD(get_envelope_nodes)
     DRJIT_CALL_METHOD(accumulate_envelope)
 // #ERADIATE_CHANGE_END

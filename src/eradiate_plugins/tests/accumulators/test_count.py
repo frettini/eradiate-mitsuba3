@@ -19,6 +19,11 @@ def test_construct(variant_scalar_rgb):
                         "res_x": 2, "res_y": 3, "res_z": 4})
     assert acc.develop().shape == (2, 3, 4, 1)
 
+    acc = mi.load_dict({"type": "count"})
+    assert (acc.min_depth(), acc.max_depth(), acc.lpe()) == (0, 2**32 - 1, ".*L")
+    acc = mi.load_dict({"type": "count", "min_depth": 1, "max_depth": 3, "lpe": "S.L"})
+    assert (acc.min_depth(), acc.max_depth(), acc.lpe()) == (1, 3, "S.L")
+
 
 def test_construct_bbox_pair(variant_scalar_rgb):
     with pytest.raises(RuntimeError, match="together"):

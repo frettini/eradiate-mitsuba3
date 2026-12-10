@@ -715,6 +715,24 @@ public:
     /// Return the list of shape groups
     const std::vector<ref<ShapeGroup>> &shapegroups() const { return m_shapegroups; }
 
+// #ERADIATE_CHANGE_BEGIN: LPE
+    /**
+     * \brief Names of object tags declared by the scene's tags property.
+     *
+     * Indexed by tag (the value of \c tag() on a BSDF, shape or phase
+     * function): entry 0 is the empty name of untagged objects.
+     */
+    const std::vector<std::string> &tag_names() const { return m_tag_names; }
+
+    /// Name of an object's scene tag, given a tag index. 0 means untagged (empty).
+    const std::string &tag_name(uint32_t tag) const {
+        if (tag >= m_tag_names.size())
+            Throw("Scene::tag_name(): invalid tag %u (scene has %zu tags).",
+                  tag, m_tag_names.size() - 1);
+        return m_tag_names[tag];
+    }
+// #ERADIATE_CHANGE_END
+
     /// Return the list of shapes that can have their silhouette sampled
     const std::vector<ref<Shape>> &silhouette_shapes() const { return m_silhouette_shapes; }
 
@@ -805,6 +823,10 @@ protected:
     /// Compact GPU acceleration structures after building. This reduces BLAS
     /// memory at the cost of an extra build-time query and compaction pass.
     bool m_compact_accel;
+
+// #ERADIATE_CHANGE_BEGIN: LPE
+    std::vector<std::string> m_tag_names;
+// #ERADIATE_CHANGE_END
 
     // The Accel class needs to access the scene's protected members.
     friend SceneAccel<Float, Spectrum>;

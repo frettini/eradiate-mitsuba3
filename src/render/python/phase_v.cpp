@@ -102,6 +102,9 @@ template <typename Ptr, typename Cls> void bind_phase_generic(Cls &cls) {
             D(PhaseFunction, max_projected_area))
        .def("flags", [](Ptr ptr, Mask active) { return ptr->flags(active); },
             "active"_a = true, D(PhaseFunction, flags))
+// #ERADIATE_CHANGE_BEGIN: LPE
+        .def("tag", [](Ptr ptr) { return ptr->tag(); }, D(PhaseFunction, tag))
+// #ERADIATE_CHANGE_END
        .def("component_count", [](Ptr ptr, Mask active) { return ptr->component_count(active); },
             "active"_a = true, D(PhaseFunction, component_count));
 // #ERADIATE_CHANGE_BEGIN: DDIS
@@ -147,7 +150,12 @@ MI_PY_EXPORT(PhaseFunction) {
             .def("flags", nb::overload_cast<size_t, Mask>(&PhaseFunction::flags, nb::const_),
                  "index"_a, "active"_a = true, D(PhaseFunction, flags, 2))
             .def_field(PyPhaseFunction, m_flags, D(PhaseFunction, m_flags))
+            // #ERADIATE_CHANGE_BEGIN: LPE
+            .def("set_tag", &PhaseFunction::set_tag, "tag"_a, D(PhaseFunction, set_tag))
+            // #ERADIATE_CHANGE_END
             .def("__repr__", &PhaseFunction::to_string);
+
+
 
     drjit::bind_traverse(phase);
 

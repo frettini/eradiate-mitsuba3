@@ -33,6 +33,9 @@ MI_PY_EXPORT(Accumulator) {
              "active"_a = true, D(Accumulator, accumulate))
         .def("develop", &Accumulator::develop, D(Accumulator, develop))
         .def("n_paths", &Accumulator::n_paths, D(Accumulator, n_paths))
+        .def("min_depth", &Accumulator::min_depth, D(Accumulator, min_depth))
+        .def("max_depth", &Accumulator::max_depth, D(Accumulator, max_depth))
+        .def("lpe", &Accumulator::lpe, D(Accumulator, lpe))
         .def("clear", &Accumulator::clear, D(Accumulator, clear));
 
     drjit::bind_traverse(acc);

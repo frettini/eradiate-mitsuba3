@@ -1,17 +1,19 @@
-import mitsuba as mi
 import drjit as dr
+import mitsuba as mi
 import pytest
 
 from ..accumulators.utils import render_accumulator, render_accumulators
 
 
 def test_nullsensor(variant_scalar_rgb):
-    scene = mi.load_dict({
-        "type": "scene",
-        "sensor": {"type": "nullsensor"},
-        "integrator": {"type": "paccumulator"},
-        "light": {"type": "directional", "direction": [0, 0, -1]},
-    })
+    scene = mi.load_dict(
+        {
+            "type": "scene",
+            "sensor": {"type": "nullsensor"},
+            "integrator": {"type": "paccumulator"},
+            "light": {"type": "directional", "direction": [0, 0, -1]},
+        }
+    )
     assert tuple(scene.sensors()[0].film().size()) == (1, 1)
     assert dr.allclose(mi.render(scene, spp=4), 0)
 
@@ -24,13 +26,15 @@ def test_n_paths(variants_all_rgb):
     assert acc.n_paths() == 0
     assert dr.all(acc.develop() == 0, axis=None)
 
-    scene = mi.load_dict({
-        "type": "scene",
-        "sensor": {"type": "nullsensor"},
-        "integrator": {"type": "paccumulator", "samples_per_pass": 4, "c": acc},
-        "light": {"type": "directional", "direction": [0, 0, -1]},
-        "floor": {"type": "rectangle"},
-    })
+    scene = mi.load_dict(
+        {
+            "type": "scene",
+            "sensor": {"type": "nullsensor"},
+            "integrator": {"type": "paccumulator", "samples_per_pass": 4, "c": acc},
+            "light": {"type": "directional", "direction": [0, 0, -1]},
+            "floor": {"type": "rectangle"},
+        }
+    )
     mi.render(scene, spp=12)
     assert acc.n_paths() == 12
     params = mi.traverse(scene.integrator())
@@ -39,34 +43,39 @@ def test_n_paths(variants_all_rgb):
 
 
 def test_accumulator_pbox(variant_scalar_rgb):
-    def render(periodic_box : bool):
+    def render(periodic_box: bool):
         pbox = {"pbox_min": (-1, -1, -1), "pbox_max": (1, 1, 1)} if periodic_box else {}
-        return render_accumulator({"type": "count"}, {
-            "surface": {
-                "type": "rectangle",
-                'to_world': mi.ScalarTransform4f.look_at(
-                    origin=(0, 0.05, 0),
-                    target=(0, 1, 0),
-                    up=(0, 0, 1),
-                ),
-                "bsdf":{
-                    "type":"diffuse",
-                    "reflectance":0.,
+        return render_accumulator(
+            {"type": "count"},
+            {
+                "surface": {
+                    "type": "rectangle",
+                    "to_world": mi.ScalarTransform4f.look_at(
+                        origin=(0, 0.05, 0),
+                        target=(0, 1, 0),
+                        up=(0, 0, 1),
+                    ),
+                    "bsdf": {
+                        "type": "diffuse",
+                        "reflectance": 0.0,
+                    },
+                },
+                "emitter": {
+                    "type": "rectangle",
+                    "to_world": mi.ScalarTransform4f.look_at(
+                        origin=(0, -0.05, 0),
+                        target=(0, -1, 0),
+                        up=(0, 0, 1),
+                    ),
+                    "area_emitter": {
+                        "type": "directionalarea",
+                        "radiance": {"type": "rgb", "value": (1.0, 0.5, 0.2)},
+                    },
                 },
             },
-            "emitter": {
-                'type': 'rectangle',
-                'to_world': mi.ScalarTransform4f.look_at(
-                    origin=(0, -0.05, 0),
-                    target=(0, -1, 0),
-                    up=(0, 0, 1),
-                ),
-                'area_emitter': {
-                    'type': 'directionalarea',
-                    'radiance': {'type': 'rgb', 'value': (1.0, 0.5, 0.2)},
-                },
-            },
-        }, spp=10, integrator=pbox)
+            spp=10,
+            integrator=pbox,
+        )
 
     assert dr.allclose(render(periodic_box=False), 0)
     assert dr.allclose(render(periodic_box=True), 1)
@@ -84,80 +93,104 @@ def test_accumulator_pbox_medium(variant_scalar_mono):
     def render(accumulator):
         # No Russian roulette and no max depth: paths only end by escaping
         # or being absorbed, so the energy balance holds per path.
-        integrator = {"max_depth": -1, "rr_depth": 1000,
-                      "pbox_min": pbox_min, "pbox_max": pbox_max}
-        return render_accumulator(accumulator, {
-            "light": {
-                "type": "directionalperiodic",
-                "pbox_min": pbox_min,
-                "pbox_max": pbox_max,
-                "irradiance": 1.0,
-                "direction": [0, 0, -1],
+        integrator = {
+            "max_depth": -1,
+            "rr_depth": 1000,
+            "pbox_min": pbox_min,
+            "pbox_max": pbox_max,
+        }
+        return render_accumulator(
+            accumulator,
+            {
+                "light": {
+                    "type": "directionalperiodic",
+                    "pbox_min": pbox_min,
+                    "pbox_max": pbox_max,
+                    "irradiance": 1.0,
+                    "direction": [0, 0, -1],
+                },
+                "ground": {
+                    "type": "rectangle",
+                    "bsdf": {"type": "diffuse", "reflectance": 0.5},
+                    "to_world": mi.ScalarTransform4f().scale([2, 2, 1]),
+                },
+                "layer": {
+                    "type": "cube",
+                    "bsdf": {"type": "null"},
+                    "interior": {"type": "homogeneous", "albedo": 1.0, "sigma_t": 3.0},
+                    "to_world": mi.ScalarTransform4f().translate([0, 0, 0.25])
+                    @ mi.ScalarTransform4f().scale([1, 1, 0.15]),
+                },
             },
-            "ground": {
-                "type": "rectangle",
-                "bsdf": {"type": "diffuse", "reflectance": 0.5},
-                "to_world": mi.ScalarTransform4f().scale([2, 2, 1]),
-            },
-            "layer": {
-                "type": "cube",
-                "bsdf": {"type": "null"},
-                "interior": {"type": "homogeneous", "albedo": 1.0, "sigma_t": 3.0},
-                "to_world": mi.ScalarTransform4f().translate([0, 0, 0.25])
-                @ mi.ScalarTransform4f().scale([1, 1, 0.15]),
-            },
-        }, spp=1000, integrator=integrator)
+            spp=1000,
+            integrator=integrator,
+        )
 
     flux = render({"type": "voxelflux", "bbox_min": bbox_min, "bbox_max": bbox_max})
-    absorbed = render({"type": "absorbedflux", "bbox_min": bbox_min, "bbox_max": bbox_max})
+    absorbed = render(
+        {"type": "absorbedflux", "bbox_min": bbox_min, "bbox_max": bbox_max}
+    )
 
-    flux_in = dr.sum(flux[1, :, 0, 0, 0, 0], axis=None) + flux[0, 0, 1, 0, 0] + flux[0, 1, 0, 1, 0] + flux[0, 2, 0, 0, 1]
-    flux_out = dr.sum(flux[0, :, 0, 0, 0, 0], axis=None) + flux[1, 0, 1, 0, 0] + flux[1, 1, 0, 1, 0] + flux[1, 2, 0, 0, 1]
+    flux_in = (
+        dr.sum(flux[1, :, 0, 0, 0, 0], axis=None)
+        + flux[0, 0, 1, 0, 0]
+        + flux[0, 1, 0, 1, 0]
+        + flux[0, 2, 0, 0, 1]
+    )
+    flux_out = (
+        dr.sum(flux[0, :, 0, 0, 0, 0], axis=None)
+        + flux[1, 0, 1, 0, 0]
+        + flux[1, 1, 0, 1, 0]
+        + flux[1, 2, 0, 0, 1]
+    )
     absorbed = dr.sum(absorbed, axis=None)
 
     assert dr.all(absorbed > 0.1, axis=None)
     assert dr.allclose(flux_in - flux_out, absorbed, rtol=1e-4)
 
+
+EXCLUDE_T = "(<S,^t>|<V,^t>).*L"
+
+
+def error(e):
+    # AD variants wrap render errors in a custom-op error
+    return str(e.value.__cause__ or e.value)
+
+
 def test_tags(variants_all_rgb):
-    # Events on tagged objects are not recorded, segments ignore tags.
+    # Events excluded by the pattern are not recorded, segments ignore tags.
     objects = {
         "light": {"type": "directional", "direction": [0, 0, -1]},
         "floor": {"type": "rectangle", "bsdf": {"type": "diffuse", "id": "floor_bsdf"}},
     }
 
-    def render(**tags):
-        accs = {"count": {"type": "count"}, "flux": {"type": "voxelflux"}}
-        return render_accumulators(accs, objects, spp=100, integrator=tags)
+    def render(lpe=".*L", tags=None):
+        accs = {"count": {"type": "count", "lpe": lpe}, "flux": {"type": "voxelflux"}}
+        return render_accumulators(accs, objects, spp=100, tags=tags)
 
     ref = render()
     assert dr.sum(ref["count"], axis=None) > 0
 
-    for tags in ["t:floor_bsdf", " t : floor ;", "\n  t:\n    floor_bsdf,\n  ;\n",
-                 "t:floor,floor_bsdf"]:
-        res = render(lpe_tags=tags)
+    for tags in [
+        "t:floor_bsdf",
+        " t : floor ;",
+        "\n  t:\n    floor_bsdf,\n  ;\n",
+        "t:floor,floor_bsdf",
+    ]:
+        res = render(EXCLUDE_T, tags)
         assert dr.all(res["count"] == 0, axis=None)
         assert dr.allclose(res["flux"], ref["flux"])
+        # A tag no pattern names changes nothing.
+        res = render(tags=tags)
+        assert dr.allclose(res["count"], ref["count"])
+        res = render("<S,t>.*L", tags)
+        assert dr.allclose(res["count"], ref["count"])
 
-    # AD variants wrap render errors in a custom-op error
-    for tags, msg in [("t:nope", 'no object with id "nope"'),
-                      ("t:light", '"light" is not a BSDF')]:
+    # A pattern tag the scene doesn't declare is raised at render.
+    for tags in [None, "u:floor"]:
         with pytest.raises(RuntimeError) as e:
-            render(lpe_tags=tags)
-        assert msg in str(e.value.__cause__ or e.value)
-    with pytest.raises(RuntimeError, match="invalid entry"):
-        render(lpe_tags="t")
-    with pytest.raises(RuntimeError, match="several tags"):
-        render(lpe_tags="t:floor;u:floor")
-
-
-def test_tags_shared_id(variant_scalar_rgb):
-    # A nested object without an id takes its key as id: shape and BSDF are both "x".
-    objects = {
-        "light": {"type": "directional", "direction": [0, 0, -1]},
-        "x": {"type": "rectangle", "x": {"type": "diffuse"}},
-    }
-    with pytest.raises(RuntimeError, match="different types"):
-        render_accumulator({"type": "count"}, objects, spp=1, integrator={"lpe_tags": "t:x"})
+            render(EXCLUDE_T, tags)
+        assert 'LPE tag "t" is not declared' in error(e)
 
 
 def test_phase_tags(variant_scalar_mono):
@@ -165,14 +198,20 @@ def test_phase_tags(variant_scalar_mono):
     objects = {
         "light": {"type": "directional", "direction": [0, 0, -1]},
         "fog": {
-            "type": "cube", "bsdf": {"type": "null"},
-            "interior": {"type": "homogeneous", "sigma_t": 1.0, "albedo": 0.5,
-                         "phase": {"type": "isotropic", "id": "fog_phase"}},
+            "type": "cube",
+            "bsdf": {"type": "null"},
+            "interior": {
+                "type": "homogeneous",
+                "sigma_t": 1.0,
+                "albedo": 0.5,
+                "phase": {"type": "isotropic", "id": "fog_phase"},
+            },
         },
     }
     ref = render_accumulator({"type": "count"}, objects, spp=100)
-    res = render_accumulator({"type": "count"}, objects, spp=100,
-                             integrator={"lpe_tags": "fog:fog_phase"})
+    res = render_accumulator(
+        {"type": "count", "lpe": "<V,^fog>.*L"}, objects, spp=100, tags="fog:fog_phase"
+    )
     assert dr.sum(ref, axis=None) > 0
     assert dr.all(res == 0, axis=None)
 
@@ -182,19 +221,156 @@ def test_shapegroup_tags(variants_all_rgb):
     objects = {
         "light": {"type": "directional", "direction": [0, 0, -1]},
         "group": {"type": "shapegroup", "leaf": {"type": "rectangle", "id": "leaf"}},
-        "inst_a": {"type": "instance", "shapegroup": {"type": "ref", "id": "group"},
-                   "to_world": mi.ScalarTransform4f().translate([-0.5, 0, 0]).scale(0.4)},
-        "inst_b": {"type": "instance", "shapegroup": {"type": "ref", "id": "group"},
-                   "to_world": mi.ScalarTransform4f().translate([0.5, 0, 0]).scale(0.4)},
+        "inst_a": {
+            "type": "instance",
+            "shapegroup": {"type": "ref", "id": "group"},
+            "to_world": mi.ScalarTransform4f().translate([-0.5, 0, 0]).scale(0.4),
+        },
+        "inst_b": {
+            "type": "instance",
+            "shapegroup": {"type": "ref", "id": "group"},
+            "to_world": mi.ScalarTransform4f().translate([0.5, 0, 0]).scale(0.4),
+        },
     }
 
-    def render(**tags):
-        return render_accumulator({"type": "count"}, objects, spp=100, integrator=tags)
+    def render(lpe=".*L", tags=None):
+        return render_accumulator(
+            {"type": "count", "lpe": lpe}, objects, spp=100, tags=tags
+        )
 
     assert dr.sum(render(), axis=None) > 0
     for tags in ["t:group", "t:leaf"]:
-        assert dr.all(render(lpe_tags=tags) == 0, axis=None)
+        assert dr.all(render(EXCLUDE_T, tags) == 0, axis=None)
 
-    with pytest.raises(RuntimeError) as e:
-        render(lpe_tags="t:inst_a")
-    assert "is an instance" in str(e.value.__cause__ or e.value)
+    with pytest.raises(RuntimeError, match="is an instance"):
+        mi.load_dict({"type": "scene", "tags": "t:inst_a", **objects})
+
+
+def test_shapegroup_shape_tag_wins(variants_all_rgb):
+    # A shape tagged u in a shapegroup tagged t keeps u, the group's other
+    # shapes take t.
+    objects = {
+        "light": {"type": "directional", "direction": [0, 0, -1]},
+        "group": {
+            "type": "shapegroup",
+            "leaf": {
+                "type": "rectangle",
+                "id": "leaf",
+                "to_world": mi.ScalarTransform4f().translate([-0.5, 0, 0]).scale(0.4),
+            },
+            "stem": {
+                "type": "rectangle",
+                "to_world": mi.ScalarTransform4f().translate([0.5, 0, 0]).scale(0.4),
+            },
+        },
+        "inst": {"type": "instance", "shapegroup": {"type": "ref", "id": "group"}},
+    }
+    accs = {
+        k: {"type": "count", "lpe": lpe}
+        for k, lpe in [("t", "<S,t>.*L"), ("u", "<S,u>.*L"), ("all", "S.*L")]
+    }
+    res = render_accumulators(accs, objects, spp=1000, tags="t:group;u:leaf")
+    assert dr.sum(res["t"], axis=None) > 0 and dr.sum(res["u"], axis=None) > 0
+    assert dr.allclose(res["t"] + res["u"], res["all"])
+
+
+def test_bsdf_tag_wins(variants_all_rgb):
+    # A surface event carries its BSDF's tag if it has one, else its shape's.
+    objects = {
+        "light": {"type": "directional", "direction": [0, 0, -1]},
+        "floor": {"type": "rectangle", "bsdf": {"type": "diffuse", "id": "floor_bsdf"}},
+    }
+    accs = {
+        "a": {"type": "count", "lpe": "<S,a>.*L"},
+        "b": {"type": "count", "lpe": "<S,b>.*L"},
+        "all": {"type": "count"},
+    }
+    res = render_accumulators(accs, objects, spp=100, tags="a:floor_bsdf;b:floor")
+    assert dr.sum(res["all"], axis=None) > 0
+    assert dr.allclose(res["a"], res["all"])
+    assert dr.all(res["b"] == 0, axis=None)
+    # Chosen on scene tags: a BSDF tag no pattern names still hides the shape's.
+    res = render_accumulators(
+        {"b": accs["b"]}, objects, spp=100, tags="a:floor_bsdf;b:floor"
+    )
+    assert dr.all(res["b"] == 0, axis=None)
+    # Shape tag only: used.
+    res = render_accumulators(
+        {k: accs[k] for k in ["b", "all"]}, objects, spp=100, tags="b:floor"
+    )
+    assert dr.allclose(res["b"], res["all"])
+
+
+def test_unnamed_tags(variants_all_rgb):
+    # A scene tag no pattern names changes nothing, and patterns find their
+    # tags by name, whatever the scene's numbering.
+    objects = {
+        "box": {
+            "type": "cube",
+            "flip_normals": True,
+            "bsdf": {"type": "diffuse", "reflectance": 0.8, "id": "box_bsdf"},
+        },
+        "block": {
+            "type": "cube",
+            "to_world": mi.ScalarTransform4f().translate([0.3, 0, -0.6]).scale(0.3),
+            "bsdf": {"type": "diffuse", "reflectance": 0.5, "id": "block_bsdf"},
+        },
+        "light": {
+            "type": "directionalperiodic",
+            "pbox_min": [-0.5, -0.5, 0],
+            "pbox_max": [0.5, 0.5, 0.1],
+            "direction": [0.2, 0.1, -1],
+        },
+    }
+    bbox = {"bbox_min": [-1, -1, -1], "bbox_max": [1, 1, 1], "res_x": 2, "res_z": 2}
+    accs = {
+        "a": {"type": "count", "lpe": "<S,a>.*L", **bbox},
+        "na": {"type": "count", "lpe": "<S,a><S,^a>.*L", **bbox},
+        "f": {"type": "voxelflux", "lpe": "(<S,a>|S){2}L", **bbox},
+    }
+
+    def render(tags):
+        return render_accumulators(accs, objects, spp=1000, tags=tags)
+
+    ref, res = render("a:box_bsdf"), render("u:block_bsdf;a:box_bsdf")
+    for k in accs:
+        assert dr.sum(ref[k], axis=None) > 0
+        assert dr.allclose(res[k], ref[k], atol=0, rtol=1e-6)
+
+
+def test_lpe_depth(variants_all_rgb):
+    # Patterns counting events back to L select the same events as depth ranges.
+    objects = {
+        "box": {
+            "type": "cube",
+            "flip_normals": True,
+            "bsdf": {"type": "diffuse", "reflectance": 0.8},
+        },
+        "light": {
+            "type": "directionalperiodic",
+            "pbox_min": [-0.5, -0.5, 0],
+            "pbox_max": [0.5, 0.5, 0.1],
+            "direction": [0, 0, -1],
+        },
+    }
+    bbox = {"bbox_min": [-1, -1, -1], "bbox_max": [1, 1, 1], "res_x": 2, "res_z": 2}
+    res = render_accumulators(
+        {
+            "d0": {"type": "count", "max_depth": 1, **bbox},
+            "l0": {"type": "count", "lpe": ".L", **bbox},
+            "d12": {"type": "count", "min_depth": 1, "max_depth": 3, **bbox},
+            "l12": {"type": "count", "lpe": "S{2,3}L", **bbox},
+            "none": {"type": "count", "min_depth": 1, "lpe": ".L", **bbox},
+            "fd0": {"type": "voxelflux", "max_depth": 1, **bbox},
+            "fl0": {"type": "voxelflux", "lpe": "L", **bbox},
+        },
+        objects,
+        spp=1000,
+        integrator={"max_depth": 10, "rr_depth": 1000},
+    )
+
+    assert dr.sum(res["d0"], axis=None) > 0 and dr.sum(res["d12"], axis=None) > 0
+    assert dr.allclose(res["d0"], res["l0"])
+    assert dr.allclose(res["d12"], res["l12"])
+    assert dr.all(res["none"] == 0, axis=None)
+    assert dr.allclose(res["fd0"], res["fl0"])

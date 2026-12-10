@@ -41,5 +41,8 @@ set(RENDER_PY_SRC
   ${CMAKE_CURRENT_SOURCE_DIR}/sensor.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/spiral.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/film.cpp
+  # #ERADIATE_CHANGE_BEGIN: Eradiate bindings
+  ${CMAKE_CURRENT_SOURCE_DIR}/eradiate/lpe.cpp
+  # #ERADIATE_CHANGE_END
   PARENT_SCOPE
 )

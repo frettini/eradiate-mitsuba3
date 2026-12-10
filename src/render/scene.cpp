@@ -8,6 +8,9 @@
 // #ERADIATE_CHANGE_BEGIN: DDIS
 #include <set>
 // #ERADIATE_CHANGE_END
+// #ERADIATE_CHANGE_BEGIN: LPE
+#include "eradiate/scene_tags.inl"
+// #ERADIATE_CHANGE_END
 
 #if defined(MI_ENABLE_EMBREE)
 #  include "scene_embree.inl"
@@ -103,6 +106,10 @@ MI_VARIANT Scene<Float, Spectrum>::Scene(const Properties &props)
 // #ERADIATE_CHANGE_BEGIN: DDIS
     for (ref<Medium> medium: media)
         medium->create_ddis_phase_function();
+// #ERADIATE_CHANGE_END
+
+// #ERADIATE_CHANGE_BEGIN: LPE
+    m_tag_names = resolve_scene_tags(this, props.get<std::string_view>("tags", ""));
 // #ERADIATE_CHANGE_END
 
     // Mark backend-specific properties as queried

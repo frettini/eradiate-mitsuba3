@@ -834,7 +834,7 @@ public:
 // #ERADIATE_CHANGE_BEGIN: DDIS
     // Add non const getters to add media in scene.cpp
     Medium *interior_medium(Mask /*unused*/ = true) { return m_interior_medium.get(); }
-    
+
     Medium *exterior_medium(Mask /*unused*/ = true) { return m_exterior_medium.get(); }
 // #ERADIATE_CHANGE_END
 
@@ -846,6 +846,19 @@ public:
 
     /// Set the shape's BSDF
     virtual void set_bsdf(BSDF *bsdf);
+
+// #ERADIATE_CHANGE_BEGIN: LPE
+    /**
+     * \brief Shape tag, 0 if untagged.
+     *
+     * Index into the scene's tag names (see <tt>Scene::tag_name</tt>), set by
+     * the scene from its \c tags property.
+     */
+    uint32_t tag(Mask /*active*/ = true) const { return m_tag; }
+
+    /// Set the tag of this shape.
+    void set_tag(uint32_t tag) { m_tag = tag; }
+// #ERADIATE_CHANGE_END
 
     /// Is this shape also an area emitter?
     bool is_emitter() const { return (bool) m_emitter; }
@@ -966,6 +979,11 @@ protected:
 
     /// True if the shape is used in a \c ShapeGroup
     bool m_is_instance = false;
+
+// #ERADIATE_CHANGE_BEGIN: LPE
+    /// Scene tag, 0 if untagged
+    uint32_t m_tag = 0;
+// #ERADIATE_CHANGE_END
 
 protected:
     /// True if the shape's geometry has changed
@@ -1096,6 +1114,9 @@ DRJIT_CALL_TEMPLATE_BEGIN(mitsuba::Shape)
     DRJIT_CALL_GETTER(silhouette_sampling_weight)
     DRJIT_CALL_GETTER(has_flipped_normals)
     DRJIT_CALL_GETTER(shape_type)
+// #ERADIATE_CHANGE_BEGIN: LPE
+    DRJIT_CALL_GETTER(tag)
+// #ERADIATE_CHANGE_END
     auto is_emitter() const { return emitter() != nullptr; }
     auto is_sensor() const { return sensor() != nullptr; }
     auto is_mesh() const { return (shape_type() & +mitsuba::ShapeType::Mesh) != 0; }

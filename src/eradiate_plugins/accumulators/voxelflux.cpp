@@ -35,6 +35,10 @@ Voxel flux accumulator (:monosp:`voxelflux`)
    - Only segments with ``min_depth <= depth < max_depth`` are recorded
      (``max_depth = -1`` is infinite). (Default: 0, -1)
 
+ * - lpe
+   - |string|
+   - Light path expression of the segments recorded. (Default: ``.*L``, all)
+
 Measures the flux that traverses voxel faces, keeping track of its direction
 and magnitude. :meth:`develop` returns a tensor of shape
 ``[D, F, X, Y, Z, C] = [2, 3, res_x+1, res_y+1, res_z+1, 1]`` with:
@@ -46,6 +50,9 @@ and magnitude. :meth:`develop` returns a tensor of shape
   example for F=0, the size of X is res_x+1 and the sizes of Y and Z are res_y
   and res_z.
 - C : the number of channels.
+
+.. note::
+    Compatible with light tracer :ref:`paccumulator <integrator-paccumulator>`.
 
 .. tabs::
     .. code-tab::  xml
@@ -92,8 +99,8 @@ public:
 
     void set_scene(const Scene *scene) override { m_grid.init(scene->bbox()); }
 
-    void accumulate(const PathEvent &ev, const Spectrum &weight,
-                    Mask active) override {
+    void accumulate_impl(const PathEvent &ev, const Spectrum &weight,
+                         Mask active) override {
         const Ray3f &ray = ev.segment;
         const ScalarBoundingBox3f &bbox = m_grid.bbox;
         const ScalarVector3f &voxel_size = m_grid.voxel_size;

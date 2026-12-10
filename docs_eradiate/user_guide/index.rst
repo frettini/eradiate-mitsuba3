@@ -8,4 +8,5 @@ Python for Earth observation radiative transfer simulations.
    :maxdepth: 2
 
    introduction
+   lpe
    example_notebook

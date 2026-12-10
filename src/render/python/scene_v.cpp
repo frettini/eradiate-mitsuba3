@@ -130,6 +130,10 @@ MI_PY_EXPORT(Scene) {
              },
              D(Scene, shapes))
         .def("shapes_dr", &Scene::shapes_dr, D(Scene, shapes_dr))
+// #ERADIATE_CHANGE_BEGIN: LPE
+        .def("tag_names", &Scene::tag_names, D(Scene, tag_names))
+        .def("tag_name", &Scene::tag_name, "tag"_a, D(Scene, tag_name))
+// #ERADIATE_CHANGE_END
         .def("silhouette_shapes",
              [](const Scene &scene) {
                  nb::list result;
