@@ -15,8 +15,8 @@ def render_accumulators(accumulators, objects, spp, integrator=None, seed=0, tag
                 "type": "paccumulator",
                 "max_depth": 10,
                 **(integrator or {}),
-                **accs,
             },
+            **accs,
             **({"tags": tags} if tags is not None else {}),
             **objects,
         }

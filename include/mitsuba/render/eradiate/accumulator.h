@@ -76,7 +76,7 @@ public:
 
     ~Accumulator();
 
-    /// Called by the integrator before rendering.
+    /// Called by the scene when it is loaded.
     virtual void set_scene(const Scene *scene);
 
     /**

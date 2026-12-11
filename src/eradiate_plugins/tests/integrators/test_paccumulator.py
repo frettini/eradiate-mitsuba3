@@ -30,16 +30,97 @@ def test_n_paths(variants_all_rgb):
         {
             "type": "scene",
             "sensor": {"type": "nullsensor"},
-            "integrator": {"type": "paccumulator", "samples_per_pass": 4, "c": acc},
+            "integrator": {"type": "paccumulator", "samples_per_pass": 4},
+            "c": acc,
             "light": {"type": "directional", "direction": [0, 0, -1]},
             "floor": {"type": "rectangle"},
         }
     )
     mi.render(scene, spp=12)
     assert acc.n_paths() == 12
-    params = mi.traverse(scene.integrator())
+    params = mi.traverse(scene)
     assert params["c.n_paths"] == 12
     assert dr.allclose(acc.develop(), params["c.data"] / 12)
+
+
+def make_scene(**objects):
+    return {
+        "type": "scene",
+        "sensor": {"type": "nullsensor"},
+        "integrator": {"type": "paccumulator"},
+        "light": {"type": "directional", "direction": [0, 0, -1]},
+        "floor": {"type": "rectangle", "id": "floor"},
+        **objects,
+    }
+
+
+def test_scene_accumulators(variants_all_rgb):
+    # The scene lists its accumulators, in order
+    scene = mi.load_dict(
+        make_scene(a={"type": "count"}, b={"type": "voxelflux", "id": "foo"})
+    )
+    assert [type(x) for x in scene.accumulators()] == [mi.Accumulator] * 2
+    assert [x.id() for x in scene.accumulators()] == ["a", "foo"]
+    assert mi.load_dict(make_scene()).accumulators() == []
+
+    # They are also used by an integrator the scene does not own
+    mi.render(scene, spp=4)
+    ref = [x.develop() for x in scene.accumulators()]
+    assert dr.sum(ref[0], axis=None) > 0
+    integrator = mi.load_dict({"type": "paccumulator", "max_depth": 0})
+    mi.render(scene, integrator=integrator, spp=4)
+    assert all(dr.all(x.develop() == 0, axis=None) for x in scene.accumulators())
+    integrator = mi.load_dict({"type": "paccumulator"})
+    mi.render(scene, integrator=integrator, spp=4)
+    for x, r in zip(scene.accumulators(), ref):
+        assert dr.allclose(x.develop(), r)
+
+
+def test_accumulator_invalid_lpe(variant_scalar_rgb):
+    for lpe in ["(S", "<S,a", "<L,a>", "", "S{2,1}L"]:
+        with pytest.raises(RuntimeError, match="LPE"):
+            mi.load_dict({"type": "count", "lpe": lpe})
+    # Too large if read from the camera, small from the light
+    mi.load_dict({"type": "count", "lpe": ".*S.{20}L"})
+
+
+def test_lpe_recompile(variants_all_rgb):
+    # One integrator follows the patterns and tags of the scene it renders
+    def count(lpe):
+        return {"type": "count", "lpe": lpe, "bbox_min": [-2] * 3, "bbox_max": [2] * 3}
+
+    tagged, untagged, all_, medium = map(
+        count, ["<S,t>.*L", "<S,^t>.*L", ".*L", "V.*L"]
+    )
+    # Never hit, below the floor
+    hidden = {
+        "type": "rectangle",
+        "id": "hidden",
+        "to_world": mi.ScalarTransform4f().translate([0, 0, -1]),
+    }
+    cases = [
+        # (scene objects, whether each accumulator records something)
+        ({"tags": "t:floor", "a": tagged, "b": untagged}, [True, False]),
+        # Same patterns, other tags
+        (
+            {"tags": "t:hidden", "hidden": hidden, "a": tagged, "b": untagged},
+            [False, True],
+        ),
+        # Other patterns
+        ({"a": medium, "b": all_}, [False, True]),
+        # Other number of accumulators
+        ({"a": all_, "b": medium, "c": all_}, [True, False, True]),
+        ({}, []),
+    ]
+
+    integrator = mi.load_dict({"type": "paccumulator"})
+    scenes = [mi.load_dict(make_scene(**objects)) for objects, _ in cases]
+    for _ in range(2):
+        for scene, (_, expected) in zip(scenes, cases):
+            mi.render(scene, integrator=integrator, spp=100)
+            assert [
+                bool(dr.any(x.develop() > 0, axis=None)) for x in scene.accumulators()
+            ] == expected
 
 
 def test_accumulator_pbox(variant_scalar_rgb):

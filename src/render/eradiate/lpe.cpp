@@ -462,14 +462,9 @@ void minimize(LPETables &t) {
     t.start_state = block[t.start_state];
 }
 
-} // namespace
-
-LPETables lpe_compile(const std::vector<std::string> &patterns, bool reverse) {
-    if (patterns.size() > 32)
-        Throw("At most 32 LPE patterns are supported, got %zu.", patterns.size());
-
-    LPETables t;
-
+/// Number the tagged events in \c t, add the patterns to \c nfa.
+std::vector<Frag> parse(const std::vector<std::string> &patterns, bool reverse,
+                        LPETables &t, NFA &nfa) {
     // Number the tagged events first, in order of appearance: S, V and .
     // need them all. In a valid pattern, '<' only starts a tagged event.
     for (const std::string &p : patterns) {
@@ -482,17 +477,33 @@ LPETables lpe_compile(const std::vector<std::string> &patterns, bool reverse) {
     }
     t.n_symbols = +PS::FirstTag + (uint32_t) t.tagged_events.size();
 
+    std::vector<Frag> frags;
+    for (const std::string &p : patterns)
+        frags.push_back(Parser(nfa, p, t, reverse).parse());
+    return frags;
+}
+
+} // namespace
+
+void lpe_check(const std::string &pattern) {
+    LPETables t;
     NFA nfa;
-    std::vector<uint32_t> starts;
-    std::vector<std::pair<uint32_t, uint32_t>> accepts;
-    for (size_t i = 0; i < patterns.size(); ++i) {
-        Frag f = Parser(nfa, patterns[i], t, reverse).parse();
-        starts.push_back(f.start);
-        accepts.emplace_back(f.accept, 1u << i);
+    parse({ pattern }, /* reverse = */ false, t, nfa);
+}
+
+LPETables lpe_compile(const std::vector<std::string> &patterns, bool reverse) {
+    if (patterns.size() > 32)
+        Throw("At most 32 LPE patterns are supported, got %zu.", patterns.size());
+
+    LPETables t;
+    NFA nfa;
+    std::vector<Frag> frags = parse(patterns, reverse, t, nfa);
+
+    std::vector<uint32_t> starts, accept_bits(nfa.edges.size(), 0);
+    for (size_t i = 0; i < frags.size(); ++i) {
+        starts.push_back(frags[i].start);
+        accept_bits[frags[i].accept] |= 1u << i;
     }
-    std::vector<uint32_t> accept_bits(nfa.edges.size(), 0);
-    for (auto [s, bit] : accepts)
-        accept_bits[s] |= bit;
 
     if (!determinize(nfa, starts, accept_bits, t)) {
         std::string counts;

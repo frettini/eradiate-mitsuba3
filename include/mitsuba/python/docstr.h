@@ -627,7 +627,9 @@ static const char *__doc_mitsuba_Accumulator_n_paths = R"doc(Number of paths acc
 
 static const char *__doc_mitsuba_Accumulator_put = R"doc(Thread-safe ``m_data[idx] += value``.)doc";
 
-static const char *__doc_mitsuba_Accumulator_set_scene = R"doc(Called by the integrator before rendering.)doc";
+static const char *__doc_mitsuba_Accumulator_set_scene =
+R"doc(Called by the scene when it is loaded, once its bounding box is
+known.)doc";
 
 static const char *__doc_mitsuba_Accumulator_traverse = R"doc()doc";
 
@@ -9300,6 +9302,10 @@ static const char *__doc_mitsuba_SceneIR_top_blases = R"doc(Indices in blases th
 
 static const char *__doc_mitsuba_Scene_Scene = R"doc(Instantiate a scene from a Properties object)doc";
 
+static const char *__doc_mitsuba_Scene_accumulators = R"doc(Return the list of accumulators)doc";
+
+static const char *__doc_mitsuba_Scene_accumulators_2 = R"doc(Return the list of accumulators (const version))doc";
+
 static const char *__doc_mitsuba_Scene_bbox = R"doc(Return a bounding box surrounding the scene)doc";
 
 static const char *__doc_mitsuba_Scene_class_name = R"doc()doc";
@@ -9361,6 +9367,8 @@ Returns:
     The corresponding boundary sample space point)doc";
 
 static const char *__doc_mitsuba_Scene_m_accel = R"doc(Backend-specific acceleration data structure state)doc";
+
+static const char *__doc_mitsuba_Scene_m_accumulators = R"doc()doc";
 
 static const char *__doc_mitsuba_Scene_m_bbox = R"doc()doc";
 
@@ -13549,6 +13557,12 @@ static const char *__doc_mitsuba_lookup_ior = R"doc()doc";
 static const char *__doc_mitsuba_lookup_ior_2 = R"doc()doc";
 
 static const char *__doc_mitsuba_lookup_ior_3 = R"doc()doc";
+
+static const char *__doc_mitsuba_lpe_check =
+R"doc(Throw if ``pattern`` is not a valid light path expression.
+
+Only checks the syntax. The number of states depends on the direction
+and on the patterns it is compiled with, it is checked by lpe_compile.)doc";
 
 static const char *__doc_mitsuba_lpe_compile =
 R"doc(Compile light path expressions into one minimal shared DFA.

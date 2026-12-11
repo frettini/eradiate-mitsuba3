@@ -1,5 +1,6 @@
 #include <mitsuba/core/properties.h>
 #include <mitsuba/render/eradiate/accumulator.h>
+#include <mitsuba/render/eradiate/lpe.h>
 
 NAMESPACE_BEGIN(mitsuba)
 
@@ -20,6 +21,9 @@ MI_VARIANT Accumulator<Float, Spectrum>::Accumulator(const Properties &props)
 
     if (m_min_depth > m_max_depth)
         Throw("\"min_depth\" must be smaller than \"max_depth\"");
+
+    // Report syntax errors at load, the integrator compiles the pattern.
+    lpe_check(m_lpe);
 }
 
 MI_VARIANT Accumulator<Float, Spectrum>::~Accumulator() { }

@@ -55,15 +55,12 @@ Particle tracer (:monosp:`paccumulator`)
      generated from within the box.
    - |exposed|
 
- * - (Nested plugins)
-   - |accumulator|
-   - Accumulators called on each path segment. Their results are read with
-     ``develop()``, normalised by the number of paths traced.
-
 This integrator traces rays starting from light sources and passes each path
-segment to its nested accumulators. The sensor only supplies the sampler and
-sample count. Use the :ref:`nullsensor <plugin-sensor-nullsensor>` sensor when
-no image is needed. The returned image is the sensor's (empty) film.
+segment to the scene's :ref:`accumulators <sec-eradiate-accumulators>`. Their
+results are read with ``develop()``, normalised by the number of paths traced.
+The sensor only supplies the sampler and sample count. Use the
+:ref:`nullsensor <plugin-sensor-nullsensor>` sensor when no image is needed. The
+returned image is the sensor's (empty) film.
 
 Supports participating media and their accelerated traversal with 3D
 extremum structures.
@@ -95,11 +92,11 @@ Multiple channels simulation with participating media is not supported.
             <integer name="max_depth" value="8"/>
             <vector name="pbox_min" value="-1.0, -1.0, -1.0"/>
             <vector name="pbox_max" value=" 1.0,  1.0,  1.0"/>
-            <accumulator type="count" name="count">
-                <integer name="min_depth" value="1"/>
-                <string name="lpe" value="&lt;S,leaf&gt;.*L"/>
-            </accumulator>
         </integrator>
+        <accumulator type="count" id="count">
+            <integer name="min_depth" value="1"/>
+            <string name="lpe" value="&lt;S,leaf&gt;.*L"/>
+        </accumulator>
         <!-- ... shapes, BSDF with id="leaf_bsdf", emitters -->
         </scene>
 
@@ -111,8 +108,8 @@ Multiple channels simulation with participating media is not supported.
             'max_depth': 8,
             'pbox_min': [-1.,-1.,-1.],
             'pbox_max': [ 1., 1., 1.],
-            'count': {'type': 'count', 'min_depth': 1, 'lpe': '<S,leaf>.*L'},
-        }
+        },
+        'count': {'type': 'count', 'min_depth': 1, 'lpe': '<S,leaf>.*L'},
 
  */
 
@@ -123,11 +120,11 @@ public:
     MI_IMPORT_BASE(Integrator, should_stop, aov_names, m_stop, m_timeout,
                     m_render_timer, m_hide_emitters)
     MI_IMPORT_TYPES(Scene, Sensor, Film, BSDF, BSDFPtr, ImageBlock, Sampler,
-                     EmitterPtr, Accumulator)
+                     EmitterPtr)
     using PathMatcher = PathMatcher<Float, Spectrum>;
 
     /// Trace one light path per lane and pass its segments to the accumulators.
-    virtual void sample(const Scene *scene, Sensor *sensor,
+    virtual void sample(Scene *scene, Sensor *sensor,
         Sampler *sampler) = 0 ;
 
     // =========================================================================
@@ -146,11 +143,20 @@ public:
 
         Film *film = sensor->film();
         film->clear();
-        m_matcher.bind(scene->tag_names());
-        for (auto &acc : m_accumulators) {
-            acc->set_scene(scene);
+
+        auto &accumulators = scene->accumulators();
+        std::vector<std::string> patterns;
+        for (auto &acc : accumulators) {
+            patterns.push_back(acc->lpe());
             acc->clear();
         }
+
+        // Compile the patterns if they changed since the last render.
+        if (patterns != m_patterns) {
+            m_matcher = PathMatcher(patterns, /* reverse = */ true);
+            m_patterns = std::move(patterns);
+        }
+        m_matcher.bind(scene->tag_names());
 
         // Potentially adjust the number of samples per pixel if spp != 0
         Sampler *sampler = sensor->sampler();
@@ -331,7 +337,7 @@ public:
             }
         }
 
-        for (auto &acc : m_accumulators)
+        for (auto &acc : accumulators)
             acc->add_paths((uint32_t) n_paths);
 
         if (!m_stop && (evaluate || !dr::is_jit_v<Float>))
@@ -362,15 +368,7 @@ public:
 
         m_max_depth = (uint32_t) max_depth;
 
-        for (auto &prop : props.objects())
-            if (Accumulator *acc = prop.try_get<Accumulator>())
-                m_accumulators.push_back(acc);
-
-        // Patterns read C...L, light paths are traced L...C: compile reversed.
-        std::vector<std::string> patterns;
-        for (const auto &acc : m_accumulators)
-            patterns.push_back(acc->lpe());
-        m_matcher = PathMatcher(patterns, /* reverse = */ true);
+        m_matcher = PathMatcher(m_patterns, /* reverse = */ true);
     };
 
     /// Virtual destructor
@@ -396,10 +394,10 @@ public:
     /// Depth to begin using russian roulette
     uint32_t m_rr_depth;
 
-    /// Objects in which quantities are accumulated
-    std::vector<ref<Accumulator>> m_accumulators;
+    /// Patterns of the last rendered scene's accumulators.
+    std::vector<std::string> m_patterns;
 
-    /// Patterns of the accumulators (bit \c i is accumulator \c i).
+    /// Automaton of \c m_patterns (bit \c i is accumulator \c i).
     PathMatcher m_matcher;
 };
 
@@ -411,10 +409,10 @@ template <typename Float, typename Spectrum>
 class ParticleAccumulatorIntegrator final : public VolumeIntegrator<Float, Spectrum> {
 public:
     MI_IMPORT_BASE(VolumeIntegrator, m_samples_per_pass, m_hide_emitters,
-                    m_rr_depth, m_max_depth, m_accumulators, m_matcher)
+                    m_rr_depth, m_max_depth, m_matcher)
     MI_IMPORT_TYPES(Scene, Sensor, Film, Sampler, ImageBlock, Emitter,
                     EmitterPtr, BSDF, BSDFPtr, Shape, ShapePtr, Medium, MediumPtr,
-                    PhaseFunctionContext, PhaseFunctionPtr, Accumulator)
+                    PhaseFunctionContext, PhaseFunctionPtr)
 
     ParticleAccumulatorIntegrator(const Properties &props) : Base(props) {
 
@@ -428,14 +426,9 @@ public:
     void traverse(TraversalCallback *callback) override {
         Base::traverse(callback);
         callback->put("max_depth", m_max_depth, +ParamFlags::NonDifferentiable);
-        for (size_t i = 0; i < m_accumulators.size(); ++i) {
-            std::string_view id = m_accumulators[i]->id();
-            callback->put(id.empty() ? "accumulator_" + std::to_string(i) : std::string(id),
-                          m_accumulators[i], +ParamFlags::NonDifferentiable);
-        }
     }
 
-    void sample(const Scene *scene, Sensor *sensor, Sampler *sampler) override {
+    void sample(Scene *scene, Sensor *sensor, Sampler *sampler) override {
         // Primary & further bounces illumination
         auto [ray, throughput, medium] = prepare_ray(scene, sensor, sampler);
 
@@ -479,7 +472,7 @@ public:
      * \return The radiance along the ray and an alpha value.
      */
     std::pair<Spectrum, Float>
-    trace_light_ray(Ray3f ray, const Scene *scene, Sampler *sampler,
+    trace_light_ray(Ray3f ray, Scene *scene, Sampler *sampler,
                     MediumPtr initial_medium, Spectrum throughput,
                     Mask active = true) {
         // @PONDER: currently the throughput includes both the weighted emitted
@@ -729,10 +722,11 @@ public:
             ev.throughput_out = throughput;
             UInt32 accept_event   = m_matcher.accepts(dfa_state, active_in && has_event),
                    accept_segment = m_matcher.accepts(dfa_state_in, active_in);
-            for (size_t i = 0; i < m_accumulators.size(); ++i) {
-                bool segment = has_flag(m_accumulators[i]->flags(), AccumulatorFlags::Segment);
+            auto &accumulators = scene->accumulators();
+            for (size_t i = 0; i < accumulators.size(); ++i) {
+                bool segment = has_flag(accumulators[i]->flags(), AccumulatorFlags::Segment);
                 Mask pass = m_matcher.pass(i, segment ? accept_segment : accept_event);
-                m_accumulators[i]->accumulate(ev, Spectrum(1.f), pass);
+                accumulators[i]->accumulate(ev, Spectrum(1.f), pass);
             }
 
             /* --------------------- Stopping criterion --------------------- */
@@ -757,16 +751,12 @@ public:
     // =============================================================
 
     std::string to_string() const override {
-        std::ostringstream accs;
-        for (const auto &acc : m_accumulators)
-            accs << "\n    " << string::indent(acc, 4) << ",";
         return tfm::format("ParticleAccumulatorIntegrator[\n"
                            "  max_depth = %i,\n"
                            "  rr_depth = %i,\n"
-                           "  periodic_box = %s,\n"
-                           "  accumulators = [%s\n  ]\n"
+                           "  periodic_box = %s\n"
                            "]",
-                           m_max_depth, m_rr_depth, m_pbox, accs.str()
+                           m_max_depth, m_rr_depth, m_pbox
                         );
     }
 
@@ -774,7 +764,7 @@ public:
 protected:
     ScalarBoundingBox3f m_pbox;
 
-    MI_TRAVERSE_CB(Base, m_max_depth, m_accumulators)
+    MI_TRAVERSE_CB(Base, m_max_depth)
 };
 
 MI_EXPORT_PLUGIN(ParticleAccumulatorIntegrator);

@@ -13,5 +13,5 @@ Mitsuba's ``volpath`` to address Earth observation use cases:
   .. versionadded:: 0.5.0
 
 - ``paccumulator`` — a particle tracer that traces paths from the light sources
-  and passes each path segment to its nested
+  and passes each path segment to the scene's
   :ref:`accumulators <sec-eradiate-accumulators>`.

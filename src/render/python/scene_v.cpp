@@ -3,6 +3,9 @@
 #include <mitsuba/core/plugin.h>
 #include <mitsuba/core/properties.h>
 #include <mitsuba/render/integrator.h>
+// #ERADIATE_CHANGE_BEGIN: Accumulator
+#include <mitsuba/render/eradiate/accumulator.h>
+// #ERADIATE_CHANGE_END
 #include <mitsuba/render/mesh.h>
 #include <mitsuba/render/scene.h>
 #include <mitsuba/render/sensor.h>
@@ -130,9 +133,10 @@ MI_PY_EXPORT(Scene) {
              },
              D(Scene, shapes))
         .def("shapes_dr", &Scene::shapes_dr, D(Scene, shapes_dr))
-// #ERADIATE_CHANGE_BEGIN: LPE
+// #ERADIATE_CHANGE_BEGIN: LPE && Accumulator
         .def("tag_names", &Scene::tag_names, D(Scene, tag_names))
         .def("tag_name", &Scene::tag_name, "tag"_a, D(Scene, tag_name))
+        .def("accumulators", nb::overload_cast<>(&Scene::accumulators), D(Scene, accumulators))
 // #ERADIATE_CHANGE_END
         .def("silhouette_shapes",
              [](const Scene &scene) {

@@ -160,9 +160,10 @@ Integrators
 ^^^^^^^^^^^
 
 The :ref:`paccumulator <integrator-paccumulator>` integrator traces paths from
-the light sources and passes each path segment to its nested accumulators. It
-compiles the patterns of all its accumulators into one automaton of at most
-65536 states, and checks their tag names against the scene's at render.
+the light sources and passes each path segment to the accumulators. At
+render, it compiles the patterns of all the accumulators (at most 32) into one
+automaton of at most 65536 states, and checks their tag names against the
+scene's. Syntax errors are raised when the accumulator is loaded.
 
 As paths are traced from the light, patterns are still written towards the light:
 ``<S,leaf>VL`` starts at an emitter, interacts with a volume once and is
@@ -214,12 +215,9 @@ paths that bounced on the ground first:
        "type": "scene",
        "tags": "leaf:leaf_bsdf; ground:ground",
        "sensor": {"type": "nullsensor"},
-       "integrator": {
-           "type": "paccumulator",
-           "max_depth": 8,
-           "direct": {"type": "count", "lpe": "<S,leaf>L", **bbox},
-           "via_ground": {"type": "count", "lpe": "<S,leaf>.*<S,ground>L", **bbox},
-       },
+       "integrator": {"type": "paccumulator", "max_depth": 8},
+       "direct": {"type": "count", "lpe": "<S,leaf>L", **bbox},
+       "via_ground": {"type": "count", "lpe": "<S,leaf>.*<S,ground>L", **bbox},
        "ground": {"type": "rectangle", "id":"ground", "bsdf": {"type": "diffuse"}},
        "leaf": {
            "type": "rectangle",
@@ -230,6 +228,6 @@ paths that bounced on the ground first:
    }, optimize=False)
 
    mi.render(scene, spp=10000)
-   params = mi.traverse(scene.integrator())
+   params = mi.traverse(scene)
    direct, via_ground = params["direct.data"], params["via_ground.data"]
    print(scene.tag_names())  # ['', 'leaf', 'ground']

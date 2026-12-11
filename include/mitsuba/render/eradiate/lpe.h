@@ -86,4 +86,12 @@ struct LPETables {
 extern MI_EXPORT_LIB LPETables lpe_compile(const std::vector<std::string> &patterns,
                                            bool reverse = false);
 
+/**
+ * \brief Throw if \c pattern is not a valid light path expression.
+ *
+ * Only checks the syntax. The number of states depends on the direction and on
+ * the patterns it is compiled with, it is checked by \ref lpe_compile.
+ */
+extern MI_EXPORT_LIB void lpe_check(const std::string &pattern);
+
 NAMESPACE_END(mitsuba)
