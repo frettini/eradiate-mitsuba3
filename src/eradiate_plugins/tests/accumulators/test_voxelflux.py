@@ -9,9 +9,9 @@ ACC = {
     "bbox_max": [0.49, 0.49, 0.49],
 }
 LIGHT = {
-    "type": "directionalperiodic",
-    "pbox_min": [-0.5, -0.5, 0],
-    "pbox_max": [0.5, 0.5, 1],
+    "type": "directionalpatch",
+    "patch_min": [-0.5, -0.5, 1],
+    "patch_max": [0.5, 0.5, 1],
     "irradiance": 1.0,
     "direction": [0, 0, -1],
 }

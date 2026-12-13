@@ -627,9 +627,7 @@ static const char *__doc_mitsuba_Accumulator_n_paths = R"doc(Number of paths acc
 
 static const char *__doc_mitsuba_Accumulator_put = R"doc(Thread-safe ``m_data[idx] += value``.)doc";
 
-static const char *__doc_mitsuba_Accumulator_set_scene =
-R"doc(Called by the scene when it is loaded, once its bounding box is
-known.)doc";
+static const char *__doc_mitsuba_Accumulator_set_scene = R"doc(Called by the scene when it is loaded.)doc";
 
 static const char *__doc_mitsuba_Accumulator_traverse = R"doc()doc";
 
@@ -12750,17 +12748,34 @@ R"doc(Regular voxel grid over a bounding box, shared by the accumulators.
 
 Reads ``bbox_min``, ``bbox_max`` (both or neither) and ``res_x``,
 ``res_y``, ``res_z`` (default 1). Without a bbox, init falls back to
-the scene's.)doc";
+the scene's.
+
+Optional periodic box ``pbox_min``, ``pbox_max`` (both or neither):
+points are folded laterally into it, at every height (init sets its z
+to the grid's). The grid must lie inside it laterally; the scene's
+bbox is clipped to it.)doc";
 
 static const char *__doc_mitsuba_VoxelGrid_VoxelGrid = R"doc()doc";
 
 static const char *__doc_mitsuba_VoxelGrid_bbox = R"doc()doc";
 
-static const char *__doc_mitsuba_VoxelGrid_flat_index =
-R"doc(Row-major [x, y, z] index of the voxel containing ``p``, and whether
-``p`` is inside the grid.)doc";
+static const char *__doc_mitsuba_VoxelGrid_cell = R"doc(Lateral cell of the periodic box containing ``p``.)doc";
 
-static const char *__doc_mitsuba_VoxelGrid_init = R"doc(Fall back to the scene bbox (± epsilon) if none was given.)doc";
+static const char *__doc_mitsuba_VoxelGrid_flat_index =
+R"doc(Row-major [x, y, z] index of the voxel containing ``p`` (folded into
+the periodic box), and whether it is inside the grid.)doc";
+
+static const char *__doc_mitsuba_VoxelGrid_fold = R"doc(Fold ``p`` laterally into the periodic box (identity if none).)doc";
+
+static const char *__doc_mitsuba_VoxelGrid_init =
+R"doc(Fall back to the scene bbox (± epsilon, clipped laterally to the
+periodic box) if none was given.)doc";
+
+static const char *__doc_mitsuba_VoxelGrid_pbox = R"doc(Periodic box, invalid if none; its z is the grid's after init.)doc";
+
+static const char *__doc_mitsuba_VoxelGrid_period = R"doc(Lateral period of the periodic box.)doc";
+
+static const char *__doc_mitsuba_VoxelGrid_read_box = R"doc()doc";
 
 static const char *__doc_mitsuba_VoxelGrid_res = R"doc()doc";
 

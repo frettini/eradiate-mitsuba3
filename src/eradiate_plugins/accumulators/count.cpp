@@ -19,6 +19,13 @@ Count accumulator (:monosp:`count`)
    - Bounding box of the voxel grid. If not set, the scene's bounding box is
      used.
 
+ * - pbox_min, pbox_max
+   - |point|
+   - Periodic box, positions are folded laterally into it, at every height
+     (its z is not used). The grid must lie inside it laterally. Without
+     ``bbox_min`` / ``bbox_max``, the grid is the scene's bounding box clipped
+     laterally to it. (Default: none, no periodicity)
+
  * - res_x, res_y, res_z
    - |int|
    - Number of voxels per dimension. (Default: 1, 1, 1)

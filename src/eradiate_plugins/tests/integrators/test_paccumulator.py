@@ -127,7 +127,7 @@ def test_accumulator_pbox(variant_scalar_rgb):
     def render(periodic_box: bool):
         pbox = {"pbox_min": (-1, -1, -1), "pbox_max": (1, 1, 1)} if periodic_box else {}
         return render_accumulator(
-            {"type": "count"},
+            {"type": "count", **pbox},
             {
                 "surface": {
                     "type": "rectangle",
@@ -184,9 +184,9 @@ def test_accumulator_pbox_medium(variant_scalar_mono):
             accumulator,
             {
                 "light": {
-                    "type": "directionalperiodic",
-                    "pbox_min": pbox_min,
-                    "pbox_max": pbox_max,
+                    "type": "directionalpatch",
+                    "patch_min": pbox_min[:2] + pbox_max[2:],
+                    "patch_max": pbox_max,
                     "irradiance": 1.0,
                     "direction": [0, 0, -1],
                 },
@@ -207,10 +207,10 @@ def test_accumulator_pbox_medium(variant_scalar_mono):
             integrator=integrator,
         )
 
-    flux = render({"type": "voxelflux", "bbox_min": bbox_min, "bbox_max": bbox_max})
-    absorbed = render(
-        {"type": "absorbedflux", "bbox_min": bbox_min, "bbox_max": bbox_max}
-    )
+    grid = {"bbox_min": bbox_min, "bbox_max": bbox_max, "pbox_min": pbox_min,
+            "pbox_max": pbox_max}
+    flux = render({"type": "voxelflux", **grid})
+    absorbed = render({"type": "absorbedflux", **grid})
 
     flux_in = (
         dr.sum(flux[1, :, 0, 0, 0, 0], axis=None)
@@ -228,6 +228,88 @@ def test_accumulator_pbox_medium(variant_scalar_mono):
 
     assert dr.all(absorbed > 0.1, axis=None)
     assert dr.allclose(flux_in - flux_out, absorbed, rtol=1e-4)
+
+
+def test_pbox_canopy_only(variant_scalar_mono):
+    """
+    A box over the canopy only gives the results of a box over the whole
+    scene (scattering layer, tagged canopy, ground), with an oblique patch
+    emitter above the box.
+    """
+    T = mi.ScalarTransform4f
+    th, ph = dr.deg2rad(60.0), dr.deg2rad(30.0)
+    d = [-dr.sin(th) * dr.cos(ph), -dr.sin(th) * dr.sin(ph), -dr.cos(th)]
+    lo, hi = [-0.5, -0.5], [0.5, 0.5]
+    leaf = {"type": "ref", "id": "leaf_bsdf"}
+    objects = {
+        "light": {"type": "directionalpatch", "patch_min": lo + [1.05],
+                  "patch_max": hi + [1.05], "direction": d},
+        "ground": {"type": "rectangle", "bsdf": {"type": "diffuse", "reflectance": 0.3},
+                   "to_world": T().scale(10)},
+        # Laterally infinite for the paths: never left through its sides
+        "layer": {"type": "cube", "bsdf": {"type": "null"},
+                  "interior": {"type": "homogeneous", "albedo": 0.8, "sigma_t": 1.5},
+                  "to_world": T().translate([0, 0, 0.475]) @ T().scale([1000, 1000, 0.525])},
+        "leaf_bsdf": {"type": "diffuse", "reflectance": 0.4},
+        "l1": {"type": "rectangle", "bsdf": leaf,
+               "to_world": T().translate([-0.2, 0.1, 0.1]) @ T().rotate([1, 0, 0], 30)
+               @ T().scale(0.15)},
+        "l2": {"type": "rectangle", "bsdf": leaf,
+               "to_world": T().translate([0.2, -0.15, 0.2]) @ T().rotate([0, 1, 0], -40)
+               @ T().scale(0.15)},
+        "l3": {"type": "disk", "bsdf": leaf,
+               "to_world": T().translate([0.05, 0.2, 0.28]) @ T().scale(0.12)},
+    }
+
+    def render(top):
+        box = {"pbox_min": lo + [-0.1], "pbox_max": hi + [top]}
+        canopy = {"bbox_min": lo + [0.0], "bbox_max": hi + [0.35],
+                  "res_x": 2, "res_y": 2, "res_z": 2, **box}
+        # Clear of the ground and the layer's top, where segments end
+        column = {"bbox_min": lo + [0.02], "bbox_max": hi + [0.98], "res_z": 4, **box}
+        accs = {
+            "absorbed": {"type": "absorbedflux", "lpe": "<S,leaf>.*L", **canopy},
+            "count": {"type": "count", "lpe": "<S,leaf>.*L", **canopy},
+            "flux": {"type": "voxelflux", **column},
+            "medium": {"type": "count", "lpe": "V.*L", **column},
+        }
+        return render_accumulators(accs, objects, spp=2_000_000, tags="leaf:leaf_bsdf",
+                                   integrator={"max_depth": -1, **box})
+
+    everything, canopy = render(1.05), render(0.35)
+    for k, ref in everything.items():
+        assert dr.sum(ref, axis=None) > 0
+        atol = 1e-3 * dr.max(dr.abs(ref), axis=None)
+        assert dr.allclose(canopy[k], ref, rtol=0.06, atol=atol), k
+
+
+def test_pbox_world_media(variant_scalar_mono):
+    """
+    A path crossing cells in the slab (grazing, specular ground) leaves it
+    through the top: above, media are met at world positions.
+    """
+    T = mi.ScalarTransform4f
+    # Ground hit at x = 1.25, top of the slab at x = 2.92 (cell 3), then
+    # z = 0.3 at x = 3.75 and z = 0.6 at x = 6.25.
+    objects = {
+        "light": {"type": "directionalpatch", "patch_min": [-0.01, -0.01, 0.15],
+                  "patch_max": [0.01, 0.01, 0.15], "direction": [1, 0, -0.12]},
+        "ground": {"type": "rectangle", "bsdf": {"type": "conductor"},
+                   "to_world": T().scale(20)},
+    }
+
+    def render(x_center):
+        fog = {"type": "cube", "bsdf": {"type": "null"},
+               "interior": {"type": "homogeneous", "albedo": 1.0, "sigma_t": 50.0},
+               "to_world": T().translate([x_center, 0, 0.45]) @ T().scale([1.4, 0.2, 0.15])}
+        return render_accumulator(
+            {"type": "count", "lpe": "V.*L", "bbox_min": [-20] * 3, "bbox_max": [20] * 3},
+            {**objects, "fog": fog}, spp=10,
+            integrator={"pbox_min": [-0.5, -0.5, -0.1], "pbox_max": [0.5, 0.5, 0.2]},
+        )
+
+    assert dr.all(render(5.0) > 0, axis=None)  # on the world path
+    assert dr.all(render(5.0 - 3) == 0, axis=None)  # on the folded one
 
 
 EXCLUDE_T = "(<S,^t>|<V,^t>).*L"
@@ -397,9 +479,9 @@ def test_unnamed_tags(variants_all_rgb):
             "bsdf": {"type": "diffuse", "reflectance": 0.5, "id": "block_bsdf"},
         },
         "light": {
-            "type": "directionalperiodic",
-            "pbox_min": [-0.5, -0.5, 0],
-            "pbox_max": [0.5, 0.5, 0.1],
+            "type": "directionalpatch",
+            "patch_min": [-0.5, -0.5, 0.1],
+            "patch_max": [0.5, 0.5, 0.1],
             "direction": [0.2, 0.1, -1],
         },
     }
@@ -428,9 +510,9 @@ def test_lpe_depth(variants_all_rgb):
             "bsdf": {"type": "diffuse", "reflectance": 0.8},
         },
         "light": {
-            "type": "directionalperiodic",
-            "pbox_min": [-0.5, -0.5, 0],
-            "pbox_max": [0.5, 0.5, 0.1],
+            "type": "directionalpatch",
+            "patch_min": [-0.5, -0.5, 0.1],
+            "patch_max": [0.5, 0.5, 0.1],
             "direction": [0, 0, -1],
         },
     }

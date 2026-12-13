@@ -10,10 +10,10 @@ NAMESPACE_BEGIN(mitsuba)
 
 /**!
 
-.. _emitter-directionalperiodic:
+.. _emitter-isotropicpatch:
 
-Directional periodic emitter (:monosp:`directionalperiodic`)
----------------------------------------------------
+Isotropic patch emitter (:monosp:`isotropicpatch`)
+--------------------------------------------------
 
 .. pluginparameters::
 
@@ -24,110 +24,69 @@ Directional periodic emitter (:monosp:`directionalperiodic`)
      direction.
    - |exposed|, |differentiable|
 
- * - pbox_min, pbox_max
-   - |vector|
-   - Bounding box minimum and maximum points that form the periodic boundary.
-     Radiation is emitted from the top face of the bounding box toward the 
-     direction given by `direction` or `to_world`.
-   - |exposed|
+ * - patch_min, patch_max
+   - |point|
+   - Corners of the source, a horizontal axis-aligned rectangle. Both points
+     must have the same z: the emission altitude.
 
- * - periodic_box
-   - |cube|
-   - Alternative (and exclusive) to `pbox_min` and `pbox_max`. Cube which 
-     represents the periodic boundary. Radiation is emitted from the top
-     face of the bounding box toward the direction given by `direction` or 
-     `to_world`.
-   - |exposed|
-
- * - to_world
-   - |transform|
-   - emitter_direction-to-world transformation matrix 
-
- * - direction
-   - |vector|
-   - Alternative (and exclusive) to `to_world`. Direction towards which the
-     emitter is radiating in world coordinates.
-
-This emitter plugin implements a directional source which radiates a
-specified power per unit area along a fixed direction within a periodic boundary. 
-It uses the upper face of the bounding box as source of radiation. 
-By default, the emitter radiates in the direction of the positive Z axis, 
-i.e. :math:`(0, 0, 1)`.
+This emitter plugin implements an isotropic (Lambertian) source restricted to a
+patch: rays start uniformly on the rectangle ``patch_min``-``patch_max`` and
+are emitted downward, cosine-distributed over the hemisphere around
+:math:`(0, 0, -1)`.
 
 .. tabs::
     .. code-tab:: xml
-        :name: directionalperiodic-light
+        :name: isotropicpatch-light
 
-        <emitter type="directionalperiodic">
-            <vector name="direction" value="0.0, 0.0, -1.0"/>
+        <emitter type="isotropicpatch">
             <rgb name="irradiance" value="1.0"/>
-            <vector name="pbox_min" value="-1.0, -1.0, -1.0"/>
-            <vector name="pbox_max" value=" 1.0,  1.0,  1.0"/>
+            <point name="patch_min" value="-1.0, -1.0, 1.0"/>
+            <point name="patch_max" value=" 1.0,  1.0, 1.0"/>
         </emitter>
 
     .. code-tab:: python
 
-        'periodic_cube':{
-            'type':'cube',
-            'id':'periodic_cube',
-            'material':{'type':'null'},
-        },
-
         'emitter':{
-            'type': 'directionalperiodic',
-            'direction': [0.0, 0.0, -1.0],
+            'type': 'isotropicpatch',
             'irradiance': {
                 'type': 'rgb',
                 'value': 1.0,
             }
-            'pbox_min': [-1.,-1.,-1.],
-            'pbox_max': [ 1., 1., 1.],
+            'patch_min': [-1., -1., 1.],
+            'patch_max': [ 1.,  1., 1.],
         }
 
 */
 
-MI_VARIANT class DirectionalPeriodicEmitter final : public Emitter<Float, Spectrum> {
+MI_VARIANT class IsotropicPatchEmitter final : public Emitter<Float, Spectrum> {
 public:
     MI_IMPORT_BASE(Emitter, m_flags, m_to_world, m_needs_sample_3)
     MI_IMPORT_TYPES(Scene, Texture, Shape)
 
-    DirectionalPeriodicEmitter(const Properties &props) : Base(props) {
-        /* Until `set_scene` is called, we have no information
-           about the scene and default to the unit bounding sphere. */
-        if (props.has_property("direction")) {
-            if (props.has_property("to_world"))
-                Throw("Only one of the parameters 'direction' and 'to_world' "
-                      "can be specified at the same time!'");
+    IsotropicPatchEmitter(const Properties &props) : Base(props) {
 
-            ScalarVector3f direction(dr::normalize(props.get<ScalarVector3f>("direction")));
-            auto [up, unused] = coordinate_system(direction);
+        if( props.has_property("to_world"))
+            Throw("Found a 'to_world' transformation -- this is not allowed. "
+                  "The isotropic patch emitter only hemits in the hemispherice "
+                  "described by normal [0., 0., -1.].");
 
-            m_to_world = ScalarAffineTransform4f::look_at(0.0f, ScalarPoint3f(direction), up);
-            dr::make_opaque(m_to_world);
-        }
 
-        if (props.has_property("pbox_min") && props.has_property("pbox_max")){
-            ScalarPoint3f bbox_min = props.get<ScalarPoint3f>("pbox_min");
-            ScalarPoint3f bbox_max = props.get<ScalarPoint3f>("pbox_max");
-            m_pbox = ScalarBoundingBox3f(bbox_min, bbox_max);
-            
-        } else if (props.has_property("periodic_box")) {
-            auto obj = props.get<ref<Object>>("periodic_box");
-            Shape *periodic_box = dynamic_cast<Shape *>(obj.get());
-            if (periodic_box) {
-                m_pbox = periodic_box->bbox();
-            }
+        m_to_world = ScalarAffineTransform4f::look_at(
+            0.f, ScalarPoint3f(0.f,0.f,-1.f), ScalarVector3f(0.f,1.f,0.f));
 
-        }
+        m_patch = ScalarBoundingBox3f(props.get<ScalarPoint3f>("patch_min"),
+                                      props.get<ScalarPoint3f>("patch_max"));
+        if (m_patch.min.z() != m_patch.max.z())
+            Throw("\"patch_min\" and \"patch_max\" must have the same z "
+                  "(the emission altitude).");
+
         // Irradiance properties
         m_irradiance = props.get_emissive_texture<Texture>("irradiance", 1.f);
 
         if (m_irradiance->is_spatially_varying())
             Throw("Expected a non-spatially varying irradiance spectra!");
 
-        m_needs_sample_3 = false;
-
-        m_flags      = +EmitterFlags::Infinite | +EmitterFlags::DeltaDirection;
+        m_flags      = +EmitterFlags::Infinite;
     }
 
     void traverse(TraversalCallback *callback) override {
@@ -143,20 +102,21 @@ public:
 
     std::pair<Ray3f, Spectrum> sample_ray(Float time, Float wavelength_sample,
                                           const Point2f &spatial_sample,
-                                          const Point2f & /*direction_sample*/,
+                                          const Point2f & direction_sample,
                                           Mask active) const override {
         MI_MASKED_FUNCTION(ProfilerPhase::EndpointSampleRay, active);
 
-        // 1. "Sample" directional component (fixed, no actual sampling required)
+        // 1. "Sample" isotropic component (fixed, no actual sampling required)
         const auto trafo = m_to_world.value();
-        Vector3f d_global = trafo * Vector3f{ 0.f, 0.f, 1.f };
+        Vector3f local = warp::square_to_cosine_hemisphere(direction_sample);
+        Vector3f d_global = trafo * local;
 
-        // 2. Use area-based sampling of the bounding box to face.
-        Vector3f extent = m_pbox.extents();
+        // 2. Sample the origin uniformly on the patch.
+        Vector3f extent = m_patch.extents();
         Point3f origin(
-            spatial_sample.x() * extent.x() + m_pbox.min.x(), 
-            spatial_sample.y() * extent.y() + m_pbox.min.y(), 
-            m_pbox.max.z()-math::RayEpsilon<Float>);
+            spatial_sample.x() * extent.x() + m_patch.min.x(),
+            spatial_sample.y() * extent.y() + m_patch.min.y(),
+            m_patch.min.z());
 
         // 3. Sample spectral component
         SurfaceInteraction3f si = dr::zeros<SurfaceInteraction3f>();
@@ -167,7 +127,7 @@ public:
         auto [wavelengths, wav_weight] =
             sample_wavelengths(si, wavelength_sample, active);
 
-        Spectrum weight = wav_weight * extent.x() * extent.y() * dr::abs(Frame3f::cos_theta(d_global));
+        Spectrum weight = wav_weight * extent.x() * extent.y() * dr::Pi<Float>;
 
         return { Ray3f(origin, d_global, time, wavelengths),
                  depolarizer<Spectrum>(weight) };
@@ -222,22 +182,22 @@ public:
 
     std::string to_string() const override {
         std::ostringstream oss;
-        oss << "DirectionalPeriodicEmitter[" << std::endl
+        oss << "IsotropicPatchEmitter[" << std::endl
             << "  irradiance = " << string::indent(m_irradiance) << ","
-            << "  pbox = " << string::indent(m_pbox) << ","
+            << "  patch = " << string::indent(m_patch) << ","
             << std::endl
             << "]";
         return oss.str();
     }
 
-    MI_DECLARE_CLASS(DirectionalPeriodicEmitter)
+    MI_DECLARE_CLASS(IsotropicPatchEmitter)
 
 protected:
     ref<Texture> m_irradiance;
-    ScalarBoundingBox3f m_pbox;
+    ScalarBoundingBox3f m_patch;
 
     MI_TRAVERSE_CB(Base, m_irradiance)
 };
 
-MI_EXPORT_PLUGIN(DirectionalPeriodicEmitter)
+MI_EXPORT_PLUGIN(IsotropicPatchEmitter)
 NAMESPACE_END(mitsuba)

@@ -6,11 +6,11 @@ from .utils import render_accumulator
 ACC = {"type": "absorbedflux", "bbox_min": [-2, -2, -2], "bbox_max": [2, 2, 2]}
 
 
-def light(pbox_max_z=1.0, direction=(0, 0, -1)):
+def light(z=1.0, direction=(0, 0, -1)):
     return {
-        "type": "directionalperiodic",
-        "pbox_min": [-0.5, -0.5, 0],
-        "pbox_max": [0.5, 0.5, pbox_max_z],
+        "type": "directionalpatch",
+        "patch_min": [-0.5, -0.5, z],
+        "patch_max": [0.5, 0.5, z],
         "irradiance": 1.0,
         "direction": list(direction),
     }
@@ -76,7 +76,7 @@ def test_back_face(variant_scalar_mono):
             "leaf": {"type": "rectangle", "bsdf": {"type": "diffuse", "reflectance": 0.5},
                      "to_world": mi.ScalarTransform4f().translate([0, 0, 0.5])
                      @ mi.ScalarTransform4f().scale(0.1)},
-            "light": {**light(1.0), "pbox_min": [-2, -2, -1.5], "pbox_max": [2, 2, 1.5]},
+            "light": {**light(), "patch_min": [-2, -2, 1.5], "patch_max": [2, 2, 1.5]},
         },
         spp=1000,
         integrator={"pbox_min": [-2, -2, -1.5], "pbox_max": [2, 2, 1.5]},
@@ -91,7 +91,7 @@ def test_absorbed_voxels(variant_scalar_rgb):
          "res_x": 2, "res_y": 1, "res_z": 3},
         {
             "surface": {"type": "rectangle", "bsdf": {"type": "diffuse", "reflectance": 0.7}},
-            "light": {**light(), "pbox_min": [0.0, -1, -0.1], "pbox_max": [1.0, 1.0, 1.0]},
+            "light": {**light(), "patch_min": [0.0, -1, 1.0], "patch_max": [1.0, 1.0, 1.0]},
         },
         spp=1,
         integrator={"max_depth": -1},

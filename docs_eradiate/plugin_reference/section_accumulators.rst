@@ -25,6 +25,10 @@ paths it traced, and ``develop()`` normalises by it:
 ``mi.traverse(scene)`` exposes the raw (unnormalised) data under ``<id>.data``
 and the path count under ``<id>.n_paths``.
 
+Some accumulators support periodicity. This should be used along with
+integrators that rely on periodicity (e.g.
+:ref:`paccumulator <integrator-paccumulator>`).
+
 .. warning::
 
     Integrators other than :ref:`paccumulator <integrator-paccumulator>` ignore

@@ -47,13 +47,9 @@ Particle tracer (:monosp:`paccumulator`)
      :paramtype:`samples_per_pass` samples per pixel.
 
  * - pbox_min, pbox_max
-   - |cube|
-   - Bounding box minimum and maximum points that form the periodic boundary.
-     When specified, rays generated within the box that exit from one of the
-     lateral faces will re-enter from the opposing face. Only rays that exit
-     from the top or bottom face will be terminated. Note that rays must be
-     generated from within the box.
-   - |exposed|
+   - |point|
+   - Minimum and maximum points of the periodic box: one cell of a laterally
+     periodic slab, see below. (Default: none)
 
 This integrator traces rays starting from light sources and passes each path
 segment to the scene's :ref:`accumulators <sec-eradiate-accumulators>`. Their
@@ -65,7 +61,7 @@ returned image is the sensor's (empty) film.
 Supports participating media and their accelerated traversal with 3D
 extremum structures.
 
-Each accumulator records only the events or segments whose path matches its
+**LPE**: Each accumulator records only the events or segments whose path matches its
 light path expression (``lpe`` parameter, default ``.*L``: everything), e.g.
 ``<S,leaf>.*L`` records surface events on objects tagged ``leaf`` in the
 scene's ``tags``. Patterns are written from the camera to the light (``C ...
@@ -74,6 +70,14 @@ recorded event (or segment start) and goes back to the emitter. Periodic
 boundary crossings are not events: a path that re-enters the box from the
 opposite face keeps its events unchanged.
 See :ref:`sec-user-guide-lpe` for events, tags and syntax.
+
+**Periodic box**: ``pbox_min`` and ``pbox_max`` enclose one repetition of the
+periodic box, which extends infinitely on laterally, and is bounded vertically
+by ``pbox_min.z <= z <= pbox_max.z``. Only repeats the surfaces inside the slabs.
+Participating media are always queried at world position, use ``repeat`` or
+wrapping texture to apply periodicity on media. Similarly, accumulators also
+receive world positions. There are no checks for objects overlapping the
+periodic box. For correctness, ensure that objects are contained within it.
 
 Note that unlike sensor-based integrators such as :ref:`path <integrator-path>`,
 it is not possible to divide the workload in image-space tiles. The
@@ -96,6 +100,8 @@ Multiple channels simulation with participating media is not supported.
         <accumulator type="count" id="count">
             <integer name="min_depth" value="1"/>
             <string name="lpe" value="&lt;S,leaf&gt;.*L"/>
+            <vector name="pbox_min" value="-1.0, -1.0, -1.0"/>
+            <vector name="pbox_max" value=" 1.0,  1.0,  1.0"/>
         </accumulator>
         <!-- ... shapes, BSDF with id="leaf_bsdf", emitters -->
         </scene>
@@ -109,7 +115,8 @@ Multiple channels simulation with participating media is not supported.
             'pbox_min': [-1.,-1.,-1.],
             'pbox_max': [ 1., 1., 1.],
         },
-        'count': {'type': 'count', 'min_depth': 1, 'lpe': '<S,leaf>.*L'},
+        'count': {'type': 'count', 'min_depth': 1, 'lpe': '<S,leaf>.*L',
+                  'pbox_min': [-1.,-1.,-1.], 'pbox_max': [ 1., 1., 1.]},
 
  */
 
@@ -494,17 +501,14 @@ public:
         }
 
         // Initialize periodic bound variables
-        // Mask pbounds_valid = dr::neq(m_periodic_box, nullptr);
-        Mask pbounds_valid = m_pbox.valid();
-        UInt32 max_periodic_iterations = 100; // TODO: include with depth?
+        bool periodic = m_pbox.valid();
+        ScalarVector2f pmin(m_pbox.min.x(), m_pbox.min.y());
+        ScalarVector2f pmax(m_pbox.max.x(), m_pbox.max.y());
+        ScalarVector2f period = pmax - pmin;
+        UInt32 max_periodic_iterations = 100000;
         UInt32 periodic_count = 0;
-
-        if(dr::any(pbounds_valid && !m_pbox.contains(ray.o))){
-            Log(Debug, "ray.o: %d.", ray.o);
-            Log(Debug, "bbox: %d.", m_pbox);
-            Throw("Periodic bounds but sampled ray not in contained in them");
-
-        }
+        // Lateral cell of the ray in the slab. world = ray.o + cell * period
+        Vector2i cell = 0;
 
         active &= depth < m_max_depth;
 
@@ -516,19 +520,21 @@ public:
             UInt32 depth;
             UInt32 dfa_state;
             UInt32 periodic_count;
+            Vector2i cell;
             Ray3f ray;
             Spectrum throughput;
             MediumPtr medium;
             Float eta;
             Sampler* sampler;
 
-            DRJIT_STRUCT(LoopState, active, depth, dfa_state, periodic_count, ray, \
-                throughput, medium, eta, sampler)
+            DRJIT_STRUCT(LoopState, active, depth, dfa_state, periodic_count, cell, \
+                ray, throughput, medium, eta, sampler)
         } ls = {
             active,
             depth,
             dfa_state,
             periodic_count,
+            cell,
             ray,
             throughput,
             medium,
@@ -538,12 +544,14 @@ public:
 
         dr::tie(ls) = dr::while_loop(dr::make_tuple(ls),
             [](const LoopState& ls) { return ls.active; },
-            [this, scene, channel, pbounds_valid, max_periodic_iterations](LoopState& ls) {
+            [this, scene, channel, periodic, pmin, pmax, period,
+            max_periodic_iterations](LoopState& ls) {
 
             Mask& active = ls.active;
             UInt32& depth = ls.depth;
             UInt32& dfa_state = ls.dfa_state;
             UInt32& periodic_count = ls.periodic_count;
+            Vector2i& cell = ls.cell;
             Ray3f& ray = ls.ray;
             Spectrum& throughput = ls.throughput;
             MediumPtr& medium = ls.medium;
@@ -551,6 +559,41 @@ public:
             Sampler* sampler = ls.sampler;
 
             Mask escaped_pbound = false, escaped_medium = false;
+
+            /* -------------------- Periodic Slab Check --------------------- */
+            // Check if the ray is on, entering, or leaving the periodic slab.
+            // - inside: fold the ray, cell gives world coordinates.
+            // - outside: ray in world coordinates.
+            Mask in_slab = false;
+            if (periodic) {
+                ScalarFloat z0 = m_pbox.min.z(), z1 = m_pbox.max.z();
+                const Float &oz = ray.o.z(), &dz = ray.d.z();
+                in_slab = (oz > z0 && oz < z1)
+                          || (oz == z0 && dz > 0.f)
+                          || (oz == z1 && dz < 0.f);
+
+                // Leaving the slab: back to world coordinates
+                Mask leaving = active && !in_slab;
+                dr::masked(ray.o.x(), leaving) += Float(cell.x()) * period.x();
+                dr::masked(ray.o.y(), leaving) += Float(cell.y()) * period.y();
+                dr::masked(cell, leaving) = 0;
+
+                // Entering the slab, or spawned just outside the box: fold
+                Vector2f o2(ray.o.x(), ray.o.y());
+                Mask entering = active && in_slab && dr::any(o2 < pmin || o2 > pmax);
+                Vector2i shift = Vector2i(dr::floor((o2 - pmin) / period));
+                o2 = dr::clip(o2 - Vector2f(shift) * period, pmin, pmax);
+                dr::masked(cell, entering) += shift;
+                dr::masked(ray.o.x(), entering) = o2.x();
+                dr::masked(ray.o.y(), entering) = o2.y();
+            }
+            // Lateral offset from the ray's coordinates to world coordinates
+            Vector2f offset = periodic ? Vector2f(cell) * period : Vector2f(0.f);
+            auto to_world = [&offset](Point3f p) {
+                p.x() += offset.x();
+                p.y() += offset.y();
+                return p;
+            };
 
             Mask active_medium = active && (medium != nullptr);
             Mask active_surface = active && !active_medium;
@@ -563,19 +606,35 @@ public:
                 /* coherent = */ depth == 0u,
                 active);
 
-            // Periodic box interaction
+            // Periodic boundary interaction
             Float t_pbox = dr::Infinity<Float>;
             dr::mask_t<Vector3f> exit_axis = false;
 
-            if (dr::any_or<true>(pbounds_valid && active)) {
-                auto [hit, tmin, tmax] = m_pbox.ray_intersect(ray);
-                dr::masked(t_pbox, pbounds_valid && active && hit) = tmax;
-
-                // Determine the exit axis, exact comparison is correct here.
+            if (periodic && dr::any_or<true>(active)) {
                 Vector3f d_rcp = dr::rcp(ray.d);
-                Vector3f bound = dr::select(d_rcp >= 0, m_pbox.max, m_pbox.min);
-                Vector3f t_far = (bound - ray.o) * d_rcp;
-                exit_axis      = t_far == t_pbox;
+
+                // Full pbox test inside the periodic slab
+                Mask inside = active && in_slab;
+                if (dr::any_or<true>(inside)) {
+                    auto [hit, tmin, tmax] = m_pbox.ray_intersect(ray);
+                    dr::masked(t_pbox, inside && hit) = tmax;
+
+                    // Determine the exit axis, exact comparison is correct here.
+                    Vector3f bound = dr::select(d_rcp >= 0, m_pbox.max, m_pbox.min);
+                    Vector3f t_far = (bound - ray.o) * d_rcp;
+                    dr::masked(exit_axis, inside) = t_far == t_pbox;
+                }
+
+                // Slab test outside the periodic slab.
+                Mask outside = active && !in_slab;
+                if (dr::any_or<true>(outside)) {
+                    Float t1 = (m_pbox.max.z() - ray.o.z()) * d_rcp.z();
+                    Float t2 = (m_pbox.min.z() - ray.o.z()) * d_rcp.z();
+                    Float t_entry = dr::select(t2 < t1, t2, t1);
+                    Mask towards = outside && ray.d.z() != 0 && t_entry > 0.f;
+                    dr::masked(t_pbox, towards) = t_entry;
+                    dr::masked(exit_axis, towards) = dr::mask_t<Vector3f>(false, false, true);
+                }
 
                 escaped_pbound = active && t_pbox < si.t;
                 dr::masked(si, escaped_pbound) = dr::zeros<SurfaceInteraction3f>();
@@ -589,8 +648,11 @@ public:
             UnpolarizedSpectrum medium_weight(1.f);
 
             if (dr::any_or<true>(active_medium)) {
+                // Media are queried at world positions
+                Ray3f world_ray = ray;
+                world_ray.o = to_world(ray.o);
                 auto [ms, weight] = medium->sample_real_interaction(
-                    ray, sampler->next_1d(active_medium), channel,
+                    world_ray, sampler->next_1d(active_medium), channel,
                     active_medium);
                 dr::masked(mei, active_medium)           = ms.mei;
                 dr::masked(component, active_medium)     = ms.component;
@@ -606,10 +668,13 @@ public:
 
             /* ------------------- Segment and Filtering -------------------- */
             // Make copies of the input ray and throughput to pass to the Accumulator
+            // In world coordinates (mei.p already is)
             PathEvent ev;
             ev.segment = ray;
+            ev.segment.o = to_world(ray.o);
             ev.segment.maxt = dr::minimum(ray.maxt, mei.t);
             ev.si = si;
+            ev.si.p = to_world(si.p);
             ev.mei = mei;
             ev.throughput_in = throughput;
             ev.depth = depth;
@@ -618,17 +683,38 @@ public:
             Mask has_event = false;
 
             /* ---------------------- Periodic boundary --------------------- */
-            // Guard against getting stuck, e.g. on a ray parallel to a face
-            periodic_count = dr::select(escaped_pbound, periodic_count + 1, 0);
+            // Guard against getting stuck on lateral faces, e.g. a parallel ray
+            Mask lateral = escaped_pbound && in_slab && (exit_axis.x() || exit_axis.y());
+            dr::masked(periodic_count, lateral)         = periodic_count + 1;
+            dr::masked(periodic_count, !escaped_pbound) = 0;
 
             if (dr::any_or<true>(escaped_pbound)) {
-                // Leaving through the top or bottom face terminates the path
-                active &= !(escaped_pbound && exit_axis.z());
                 active &= periodic_count < max_periodic_iterations;
 
-                // Re-enter through the opposite face(s), exact at edges and corners
-                Point3f o = dr::clip(ray(t_pbox), m_pbox.min, m_pbox.max);
-                dr::masked(o, exit_axis) = dr::select(ray.d > 0.f, m_pbox.min, m_pbox.max);
+                // Faces through which a ray moving along d enters and leaves the box
+                dr::mask_t<Vector3f> positive = ray.d > 0.f;
+                Point3f face_in  = dr::select(positive, m_pbox.min, m_pbox.max);
+                Point3f face_out = dr::select(positive, m_pbox.max, m_pbox.min);
+
+                Point3f p = ray(t_pbox);
+
+                // Clip to avoid rounding errors
+                Point3f o_in = dr::clip(p, m_pbox.min, m_pbox.max);
+                // Lateral exit re-enters through the opposite face, z exit stays.
+                o_in.x() = dr::select(exit_axis.x(), face_in.x(), o_in.x());
+                o_in.y() = dr::select(exit_axis.y(), face_in.y(), o_in.y());
+                o_in.z() = dr::select(exit_axis.z(), face_out.z(), o_in.z());
+
+                // Exactly on the z face entered
+                Point3f o_out = p;
+                o_out.z() = face_in.z();
+
+                // Lateral exits move to the next cell
+                Vector2i step = dr::select(Vector2f(ray.d.x(), ray.d.y()) > 0.f, 1, -1);
+                dr::masked(cell.x(), lateral && exit_axis.x()) += step.x();
+                dr::masked(cell.y(), lateral && exit_axis.y()) += step.y();
+
+                Point3f o = dr::select(in_slab, o_in, o_out);
                 dr::masked(ray, escaped_pbound) = Ray3f(o, ray.d, ray.time, ray.wavelengths);
             }
 
@@ -664,7 +750,11 @@ public:
                     active_medium);
                 active_medium &= phase_pdf > 0.f;
 
-                dr::masked(ray, active_medium)        = mei.spawn_ray(wo);
+                // mei is in world coordinates, the ray goes back to the box's
+                Ray3f spawned = mei.spawn_ray(wo);
+                spawned.o.x() -= offset.x();
+                spawned.o.y() -= offset.y();
+                dr::masked(ray, active_medium)        = spawned;
                 dr::masked(throughput, active_medium) *= phase_weight;
             }
 

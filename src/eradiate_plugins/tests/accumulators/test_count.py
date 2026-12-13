@@ -5,9 +5,9 @@ import pytest
 from .utils import render_accumulator, render_accumulators
 
 LIGHT = {
-    "type": "directionalperiodic",
-    "pbox_min": [-0.5, -0.5, 0],
-    "pbox_max": [0.5, 0.5, 1],
+    "type": "directionalpatch",
+    "patch_min": [-0.5, -0.5, 1],
+    "patch_max": [0.5, 0.5, 1],
     "irradiance": 1.0,
     "direction": [0, 0, -1],
 }
@@ -48,7 +48,7 @@ def test_count_scene_bbox(variant_scalar_rgb):
 
 
 def test_count_bbox(variant_scalar_rgb):
-    light = {**LIGHT, "pbox_min": [0, -0.5, -0.5], "pbox_max": [0.5, 0.5, 0.5]}
+    light = {**LIGHT, "patch_min": [0, -0.5, 0.5], "patch_max": [0.5, 0.5, 0.5]}
     res = render_accumulators(
         {
             "out": {"type": "count", "bbox_min": [-0.5, -0.5, -0.5], "bbox_max": [0, 0.5, 0.5]},
@@ -75,7 +75,7 @@ def test_count_depth(variant_scalar_rgb):
             "bottom": {"type": "rectangle", "bsdf": {"type": "conductor"}},
             "top": {"type": "disk", "bsdf": {"type": "conductor"}, "flip_normals": True,
                     "to_world": mi.ScalarTransform4f().translate([0, 0, 0.5])},
-            "light": {**LIGHT, "pbox_max": [0.5, 0.5, 0.25]},
+            "light": {**LIGHT, "patch_min": [-0.5, -0.5, 0.25], "patch_max": [0.5, 0.5, 0.25]},
         },
         spp=10,
         integrator={"max_depth": 5, "pbox_min": [-0.5, -0.5, -0.1], "pbox_max": [0.5, 0.5, 0.6]},
