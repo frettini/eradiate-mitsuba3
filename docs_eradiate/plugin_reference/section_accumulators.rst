@@ -6,7 +6,9 @@ Accumulators
 Accumulators record a quantity along the light paths traced by the
 :ref:`paccumulator <integrator-paccumulator>` integrator, e.g. interaction
 counts, absorbed flux, etc. The integrator calls each of the scene's
-accumulators on every path segment. Each accumulator owns its data, which is
+accumulators on every path segment: a free flight from one event (or the
+path's start) to the next, in world coordinates, not split at periodic box
+crossings. Each accumulator owns its data, which is
 read with ``develop()`` after rendering. The integrator records the number of
 paths it traced, and ``develop()`` normalises by it:
 

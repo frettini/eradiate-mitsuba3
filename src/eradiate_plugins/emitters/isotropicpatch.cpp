@@ -17,11 +17,11 @@ Isotropic patch emitter (:monosp:`isotropicpatch`)
 
 .. pluginparameters::
 
- * - irradiance
+ * - radiance
    - |spectrum|
-   - Spectral irradiance, which corresponds to the amount of spectral power
-     per unit area received by a hypothetical surface normal to the specified
-     direction.
+   - Emitted spectral radiance, the same in all directions of the lower
+     hemisphere. The horizontal irradiance below the patch is
+     :math:`\pi` times the radiance.
    - |exposed|, |differentiable|
 
  * - patch_min, patch_max
@@ -32,14 +32,14 @@ Isotropic patch emitter (:monosp:`isotropicpatch`)
 This emitter plugin implements an isotropic (Lambertian) source restricted to a
 patch: rays start uniformly on the rectangle ``patch_min``-``patch_max`` and
 are emitted downward, cosine-distributed over the hemisphere around
-:math:`(0, 0, -1)`.
+:math:`(0, 0, -1)`. It is a Lambertian source of uniform radiance.
 
 .. tabs::
     .. code-tab:: xml
         :name: isotropicpatch-light
 
         <emitter type="isotropicpatch">
-            <rgb name="irradiance" value="1.0"/>
+            <rgb name="radiance" value="1.0"/>
             <point name="patch_min" value="-1.0, -1.0, 1.0"/>
             <point name="patch_max" value=" 1.0,  1.0, 1.0"/>
         </emitter>
@@ -48,7 +48,7 @@ are emitted downward, cosine-distributed over the hemisphere around
 
         'emitter':{
             'type': 'isotropicpatch',
-            'irradiance': {
+            'radiance': {
                 'type': 'rgb',
                 'value': 1.0,
             }
@@ -80,18 +80,18 @@ public:
             Throw("\"patch_min\" and \"patch_max\" must have the same z "
                   "(the emission altitude).");
 
-        // Irradiance properties
-        m_irradiance = props.get_emissive_texture<Texture>("irradiance", 1.f);
+        // Radiance properties
+        m_radiance = props.get_emissive_texture<Texture>("radiance", 1.f);
 
-        if (m_irradiance->is_spatially_varying())
-            Throw("Expected a non-spatially varying irradiance spectra!");
+        if (m_radiance->is_spatially_varying())
+            Throw("Expected a non-spatially varying radiance spectra!");
 
         m_flags      = +EmitterFlags::Infinite;
     }
 
     void traverse(TraversalCallback *callback) override {
         Base::traverse(callback);
-        callback->put("irradiance",   m_irradiance.get(), +ParamFlags::Differentiable);
+        callback->put("radiance",   m_radiance.get(), +ParamFlags::Differentiable);
         callback->put("to_world", *m_to_world.ptr(),   +ParamFlags::NonDifferentiable);
     }
 
@@ -127,6 +127,7 @@ public:
         auto [wavelengths, wav_weight] =
             sample_wavelengths(si, wavelength_sample, active);
 
+        // Lambertian source: power = pi * radiance * area
         Spectrum weight = wav_weight * extent.x() * extent.y() * dr::Pi<Float>;
 
         return { Ray3f(origin, d_global, time, wavelengths),
@@ -144,7 +145,7 @@ public:
                         Mask active) const override {
         SurfaceInteraction3f si = dr::zeros<SurfaceInteraction3f>();
         si.wavelengths = it.wavelengths;
-        return depolarizer<Spectrum>(m_irradiance->eval(si, active));
+        return depolarizer<Spectrum>(m_radiance->eval(si, active));
     }
 
 
@@ -157,7 +158,7 @@ public:
     std::pair<Wavelength, Spectrum>
     sample_wavelengths(const SurfaceInteraction3f &si, Float sample,
                        Mask active) const override {
-        return m_irradiance->sample_spectrum(
+        return m_radiance->sample_spectrum(
             si, math::sample_shifted<Wavelength>(sample), active);
     }
 
@@ -183,7 +184,7 @@ public:
     std::string to_string() const override {
         std::ostringstream oss;
         oss << "IsotropicPatchEmitter[" << std::endl
-            << "  irradiance = " << string::indent(m_irradiance) << ","
+            << "  radiance = " << string::indent(m_radiance) << ","
             << "  patch = " << string::indent(m_patch) << ","
             << std::endl
             << "]";
@@ -193,10 +194,10 @@ public:
     MI_DECLARE_CLASS(IsotropicPatchEmitter)
 
 protected:
-    ref<Texture> m_irradiance;
+    ref<Texture> m_radiance;
     ScalarBoundingBox3f m_patch;
 
-    MI_TRAVERSE_CB(Base, m_irradiance)
+    MI_TRAVERSE_CB(Base, m_radiance)
 };
 
 MI_EXPORT_PLUGIN(IsotropicPatchEmitter)

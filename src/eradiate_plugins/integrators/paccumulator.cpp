@@ -76,7 +76,8 @@ periodic box, which extends infinitely on laterally, and is bounded vertically
 by ``pbox_min.z <= z <= pbox_max.z``. Only repeats the surfaces inside the slabs.
 Participating media are always queried at world position, use ``repeat`` or
 wrapping texture to apply periodicity on media. Similarly, accumulators also
-receive world positions. There are no checks for objects overlapping the
+receive world positions, and a segment is a whole free flight, not cut at the
+box's faces. There are no checks for objects overlapping the
 periodic box. For correctness, ensure that objects are contained within it.
 
 Note that unlike sensor-based integrators such as :ref:`path <integrator-path>`,
@@ -515,12 +516,19 @@ public:
         // Automaton state, the path starts at the emitter.
         UInt32 dfa_state = m_matcher.push(m_matcher.start(), +PathSymbol::L, 0u, true);
 
+        // Current free flight: world start and distance up to this piece.
+        // Boundary crossings cut a flight into pieces.
+        Point3f flight_o = ray.o;
+        Float flight_t = 0.f;
+
         struct LoopState {
             Mask active;
             UInt32 depth;
             UInt32 dfa_state;
             UInt32 periodic_count;
             Vector2i cell;
+            Point3f flight_o;
+            Float flight_t;
             Ray3f ray;
             Spectrum throughput;
             MediumPtr medium;
@@ -528,13 +536,15 @@ public:
             Sampler* sampler;
 
             DRJIT_STRUCT(LoopState, active, depth, dfa_state, periodic_count, cell, \
-                ray, throughput, medium, eta, sampler)
+                flight_o, flight_t, ray, throughput, medium, eta, sampler)
         } ls = {
             active,
             depth,
             dfa_state,
             periodic_count,
             cell,
+            flight_o,
+            flight_t,
             ray,
             throughput,
             medium,
@@ -552,6 +562,8 @@ public:
             UInt32& dfa_state = ls.dfa_state;
             UInt32& periodic_count = ls.periodic_count;
             Vector2i& cell = ls.cell;
+            Point3f& flight_o = ls.flight_o;
+            Float& flight_t = ls.flight_t;
             Ray3f& ray = ls.ray;
             Spectrum& throughput = ls.throughput;
             MediumPtr& medium = ls.medium;
@@ -667,12 +679,12 @@ public:
             dr::masked(throughput, escaped_medium) *= medium_weight;
 
             /* ------------------- Segment and Filtering -------------------- */
-            // Make copies of the input ray and throughput to pass to the Accumulator
-            // In world coordinates (mei.p already is)
+            // The whole flight so far, in world coordinates (mei.p already is)
             PathEvent ev;
             ev.segment = ray;
-            ev.segment.o = to_world(ray.o);
-            ev.segment.maxt = dr::minimum(ray.maxt, mei.t);
+            ev.segment.o = flight_o;
+            ev.segment.maxt = flight_t + dr::minimum(ray.maxt, mei.t);
+            dr::masked(flight_t, escaped_pbound) = ev.segment.maxt;
             ev.si = si;
             ev.si.p = to_world(si.p);
             ev.mei = mei;
@@ -808,16 +820,24 @@ public:
             /* ------------------------- Accumulate ------------------------- */
             // After the event and before Russian roulette, guarded by the
             // automaton (pre-event state for segments), not by active. The
-            // accumulators apply their depth range.
+            // accumulators apply their depth range. Segments are recorded when
+            // the flight ends, or when the path is killed at a crossing.
+            // Crossings change neither throughput (1 in media, mono) nor the
+            // automaton state: those of the last piece are the flight's.
             ev.throughput_out = throughput;
+            Mask flight_end = !escaped_pbound || !active;
             UInt32 accept_event   = m_matcher.accepts(dfa_state, active_in && has_event),
-                   accept_segment = m_matcher.accepts(dfa_state_in, active_in);
+                   accept_segment = m_matcher.accepts(dfa_state_in, active_in && flight_end);
             auto &accumulators = scene->accumulators();
             for (size_t i = 0; i < accumulators.size(); ++i) {
                 bool segment = has_flag(accumulators[i]->flags(), AccumulatorFlags::Segment);
                 Mask pass = m_matcher.pass(i, segment ? accept_segment : accept_event);
                 accumulators[i]->accumulate(ev, Spectrum(1.f), pass);
             }
+
+            // A new flight starts from the event
+            dr::masked(flight_o, !escaped_pbound) = to_world(ray.o);
+            dr::masked(flight_t, !escaped_pbound) = 0.f;
 
             /* --------------------- Stopping criterion --------------------- */
             // Russian Roulette

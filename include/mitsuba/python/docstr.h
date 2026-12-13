@@ -7282,10 +7282,13 @@ static const char *__doc_mitsuba_ParamFlags_ReadOnly = R"doc(This parameter is r
 static const char *__doc_mitsuba_PathEvent =
 R"doc(One segment of a light path and the event that ends it.
 
-A segment is a free flight from ``segment``.o to ``segment``.maxt. It
-ends with at most one event: a medium interaction (``mei`` valid), a
-surface interaction (``si`` valid and ``si.t < mei.t``), or none
-(periodic boundary crossing or escape).)doc";
+A segment is a whole free flight, from the previous event (or the
+path's start) to the next one, in world coordinates: periodic box
+crossings don't split it. It ends with at most one event: a medium
+interaction (``mei`` valid), a surface interaction (``si`` valid and
+``si.t < mei.t``), or none (escape, or path killed at a box crossing).
+``si``.t and ``mei``.t are measured from the flight's last box
+crossing.)doc";
 
 static const char *__doc_mitsuba_PathEvent_2 = R"doc()doc";
 
@@ -7311,7 +7314,7 @@ static const char *__doc_mitsuba_PathEvent_operator_assign = R"doc()doc";
 
 static const char *__doc_mitsuba_PathEvent_operator_assign_2 = R"doc()doc";
 
-static const char *__doc_mitsuba_PathEvent_segment = R"doc(Segment ray, ``maxt`` is the distance to the event.)doc";
+static const char *__doc_mitsuba_PathEvent_segment = R"doc(Free flight in world coordinates, ``maxt`` is its length.)doc";
 
 static const char *__doc_mitsuba_PathEvent_si = R"doc(Surface interaction ending the segment. Not necessarily valid.)doc";
 
@@ -12771,9 +12774,9 @@ static const char *__doc_mitsuba_VoxelGrid_init =
 R"doc(Fall back to the scene bbox (± epsilon, clipped laterally to the
 periodic box) if none was given.)doc";
 
-static const char *__doc_mitsuba_VoxelGrid_pbox = R"doc(Periodic box, invalid if none; its z is the grid's after init.)doc";
+static const char *__doc_mitsuba_VoxelGrid_pbox = R"doc()doc";
 
-static const char *__doc_mitsuba_VoxelGrid_period = R"doc(Lateral period of the periodic box.)doc";
+static const char *__doc_mitsuba_VoxelGrid_period = R"doc()doc";
 
 static const char *__doc_mitsuba_VoxelGrid_read_box = R"doc()doc";
 

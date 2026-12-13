@@ -312,6 +312,72 @@ def test_pbox_world_media(variant_scalar_mono):
     assert dr.all(render(5.0 - 3) == 0, axis=None)  # on the folded one
 
 
+def test_pbox_flights(variant_scalar_mono_double):
+    """
+    Plane-parallel scene, oblique light: flights crossing several cells record
+    each face crossing once. A grid equal to the box laterally sums to a wide
+    grid without a box, sees each lateral crossing as an exit and an entry,
+    and the incoming flux once at its top, the box's.
+    """
+    T = mi.ScalarTransform4f
+    th, ph = dr.deg2rad(60.0), dr.deg2rad(30.0)
+    d = [-dr.sin(th) * dr.cos(ph), -dr.sin(th) * dr.sin(ph), -dr.cos(th)]
+    box = {"pbox_min": [-0.5, -0.5, -0.1], "pbox_max": [0.5, 0.5, 1.0]}
+    objects = {
+        "light": {"type": "directionalpatch", "patch_min": [-0.5, -0.5, 1.05],
+                  "patch_max": [0.5, 0.5, 1.05], "direction": d},
+        "ground": {"type": "rectangle", "bsdf": {"type": "diffuse", "reflectance": 0.5},
+                   "to_world": T().scale(10)},
+        "layer": {"type": "cube", "bsdf": {"type": "null"},
+                  "interior": {"type": "homogeneous", "albedo": 0.8, "sigma_t": 1.0},
+                  "to_world": T().translate([0, 0, 0.425]) @ T().scale([1000, 1000, 0.475])},
+    }
+    # Bottom clear of the ground, where flights end
+    wide = {"bbox_min": [-1000, -1000, 0.02], "bbox_max": [1000, 1000, 1.0], "res_z": 4}
+    accs = {
+        "box": {"type": "voxelflux", "bbox_min": [-0.5, -0.5, 0.02],
+                "bbox_max": [0.5, 0.5, 1.0], "res_x": 2, "res_y": 2, "res_z": 4, **box},
+        "wide": {"type": "voxelflux", **wide},
+        "above": {"type": "voxelflux", **wide, "bbox_max": [1000, 1000, 1.02]},
+    }
+    r = render_accumulators(accs, objects, spp=20_000, integrator={"max_depth": -1, **box})
+    flux, wide, above = r["box"], r["wide"], r["above"]
+
+    assert dr.all(wide[0, 2, 0, 0, 4] > 0, axis=None)
+    assert dr.allclose(wide[0, 2, 0, 0, 4], above[0, 2, 0, 0, 4], rtol=1e-9)
+    for direction in range(2):
+        for z in range(5):
+            assert dr.allclose(dr.sum(flux[direction, 2, :2, :2, z], axis=None),
+                               wide[direction, 2, 0, 0, z], rtol=1e-9)
+        assert dr.allclose(flux[direction, 0, 2, :2, :4], flux[direction, 0, 0, :2, :4],
+                           rtol=1e-9)
+        assert dr.allclose(flux[direction, 1, :2, 2, :4], flux[direction, 1, :2, 0, :4],
+                           rtol=1e-9)
+
+
+def test_pbox_killed_flight(variant_scalar_rgb):
+    """
+    A path parallel to the box's y faces crosses them until the integrator
+    kills it: its flight is still recorded, crossing each face once.
+    """
+    T = mi.ScalarTransform4f
+    # Outside the box, emitting along -y
+    emitter = {
+        "type": "rectangle",
+        "to_world": T().look_at(origin=[0, 5.3, 0], target=[0, 4.3, 0], up=[0, 0, 1])
+        @ T().scale(0.5),
+        "area_emitter": {"type": "directionalarea", "radiance": 1.0},
+    }
+    flux = render_accumulator(
+        {"type": "voxelflux", "bbox_min": [-1, -10, -1], "bbox_max": [1, 5, 1], "res_y": 3},
+        {"emitter": emitter}, spp=4,
+        integrator={"pbox_min": [-1, -1, -1], "pbox_max": [1, 1, 1]},
+    )
+    y_faces = flux[0, 1, 0, :, 0, 0]
+    assert dr.all(y_faces > 0, axis=None)
+    assert dr.all(y_faces == y_faces[0], axis=None)
+
+
 EXCLUDE_T = "(<S,^t>|<V,^t>).*L"
 
 

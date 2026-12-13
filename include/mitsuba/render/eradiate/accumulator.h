@@ -15,10 +15,12 @@ NAMESPACE_BEGIN(mitsuba)
 /**
  * \brief One segment of a light path and the event that ends it.
  *
- * A segment is a free flight from \c segment.o to \c segment.maxt. It ends
- * with at most one event: a medium interaction (\c mei valid), a surface
- * interaction (\c si valid and <tt>si.t < mei.t</tt>), or none (periodic
- * boundary crossing or escape).
+ * A segment is a whole free flight, from the previous event (or the path's
+ * start) to the next one, in world coordinates: periodic box crossings don't
+ * split it. It ends with at most one event: a medium interaction (\c mei
+ * valid), a surface interaction (\c si valid and <tt>si.t < mei.t</tt>), or
+ * none (escape, or path killed at a box crossing). \c si.t and \c mei.t are
+ * measured from the flight's last box crossing.
  */
 template <typename Float, typename Spectrum>
 struct PathEvent {
@@ -26,7 +28,7 @@ struct PathEvent {
     using SurfaceInteraction3f = typename RenderAliases::SurfaceInteraction3f;
     using MediumInteraction3f  = typename RenderAliases::MediumInteraction3f;
 
-    /// Segment ray, \c maxt is the distance to the event.
+    /// Free flight in world coordinates, \c maxt is its length.
     Ray3f segment;
 
     /// Surface interaction ending the segment. Not necessarily valid.

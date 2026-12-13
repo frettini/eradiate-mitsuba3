@@ -109,12 +109,10 @@ public:
     void set_scene(const Scene *scene) override {
         m_grid.init(scene->bbox());
         if (m_grid.pbox.valid()) {
-            const ScalarBoundingBox3f &bbox = m_grid.bbox, &pbox = m_grid.pbox;
+            const ScalarBoundingBox3f &bbox = m_grid.bbox;
             ScalarFloat inf = dr::Infinity<ScalarFloat>;
             m_slab = ScalarBoundingBox3f({ -inf, -inf, bbox.min.z() },
                                          { inf, inf, bbox.max.z() });
-            ScalarVector2f pmin(pbox.min.x(), pbox.min.y()), pmax(pbox.max.x(), pbox.max.y());
-            m_box_scale = dr::max(dr::maximum(dr::abs(pmin), dr::abs(pmax)));
         }
     }
 
@@ -130,6 +128,10 @@ public:
     /**
      * \brief Split the segment at the periodic box's lateral faces and run
      * \ref dda on each piece, only within the grid's heights.
+     *
+     * A piece runs from the cell's box entry to its exit, which are the
+     * DDA's grid entry and exit when the grid equals the box laterally:
+     * each crossing is recorded once, whatever the rounding.
      */
     void dda_periodic(const Ray3f &ray, Float flux, Mask active) {
         const ScalarBoundingBox3f &pbox = m_grid.pbox;
@@ -143,17 +145,8 @@ public:
 
         active &= hit && ta <= dr::minimum(t_slab_out, maxt);
 
-        // Rounding of world positions far from the origin
-        Vector2f o2(ray.o.x(), ray.o.y());
-        Vector2f d2(ray.d.x(), ray.d.y());
-        Float scale = dr::maximum(m_box_scale, dr::max(dr::abs(o2)));
-        dr::masked(scale, dr::isfinite(maxt)) =
-            dr::maximum(scale, dr::max(dr::abs(o2 + maxt * d2)));
-        Float eps = 32.f * dr::Epsilon<Float> * scale;
-
         Vector3f d_rcp = dr::rcp(ray.d);
-        Vector2f d_abs = dr::abs(d2);
-        Vector2i step  = dr::select(d2 > 0.f, 1, -1);
+        Vector2i step  = dr::select(Vector2f(ray.d.x(), ray.d.y()) > 0.f, 1, -1);
         Mask finite    = dr::isfinite(maxt) || ray.d.z() != 0.f;
 
         struct LoopState {
@@ -165,7 +158,7 @@ public:
 
         dr::tie(ls) = dr::while_loop(dr::make_tuple(ls),
             [](const LoopState& ls) { return ls.active; },
-            [this, ray, maxt, eps, flux, pbox, period, step, d_rcp, d_abs,
+            [this, ray, maxt, flux, pbox, period, step, d_rcp,
              finite](LoopState& ls) {
 
             Mask& active = ls.active;
@@ -176,28 +169,13 @@ public:
             r.o.y() -= Float(cell.y()) * period.y();
 
             auto [hit, t_in, t_out] = pbox.ray_intersect(r);
-            Vector3f t_near = (dr::select(d_rcp >= 0.f, pbox.min, pbox.max) - r.o) * d_rcp,
-                     t_far  = (dr::select(d_rcp >= 0.f, pbox.max, pbox.min) - r.o) * d_rcp;
-            auto entry_axis = Vector2f(t_near.x(), t_near.y()) == t_in,
-                 exit_axis  = Vector2f(t_far.x(), t_far.y()) == t_out;
+            Vector3f t_far = (dr::select(d_rcp >= 0.f, pbox.max, pbox.min) - r.o) * d_rcp;
+            auto exit_axis = Vector2f(t_far.x(), t_far.y()) == t_out;
 
-            // Speed across the lateral face(s) crossed, 0 for a z face
-            Float d_in  = dr::max(dr::select(entry_axis, d_abs, 0.f)),
-                  d_out = dr::max(dr::select(exit_axis, d_abs, 0.f));
-
-            // Segment ends within eps of a lateral face are on it
-            Float lo = dr::select(d_in > 0.f && dr::abs(t_in) * d_in <= eps, t_in, 0.f);
-            Mask end_on_face = d_out > 0.f && dr::abs(t_out - maxt) * d_out <= eps;
-            Float hi = dr::select(end_on_face, t_out, maxt);
-
-            // Start on this cell's exit face: nothing in this cell
-            Mask skip = d_out > 0.f && t_out * d_out <= eps;
-
-            dda(r, dr::maximum(t_in, lo), dr::minimum(t_out, hi), flux, active && hit && !skip);
+            dda(r, dr::maximum(t_in, 0.f), dr::minimum(t_out, maxt), flux, active && hit);
 
             // Next cell through a lateral exit, before the segment's end
-            active &= hit && dr::any(exit_axis) && t_far.z() != t_out && !end_on_face &&
-                      t_out < maxt && finite;
+            active &= hit && dr::any(exit_axis) && t_far.z() != t_out && t_out < maxt && finite;
             dr::masked(cell, active) += dr::select(exit_axis, step, 0);
         },
         "Periodic cells");
@@ -292,10 +270,8 @@ protected:
     ScalarUInt32 m_stride_f;
     ScalarUInt32 m_stride_d;
 
-    /// With a periodic box: the grid's heights, unbounded laterally, and the
-    /// box's largest lateral coordinate (see \ref walk_cells).
+    /// With a periodic box: the grid's heights, unbounded laterally.
     ScalarBoundingBox3f m_slab;
-    ScalarFloat m_box_scale;
 };
 
 MI_EXPORT_PLUGIN(VoxelFluxAccumulator)

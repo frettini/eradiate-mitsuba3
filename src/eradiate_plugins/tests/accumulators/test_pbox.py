@@ -1,5 +1,7 @@
 """Accumulators with their own periodic box (``pbox_min`` / ``pbox_max``)."""
 
+import math
+
 import drjit as dr
 import mitsuba as mi
 import pytest
@@ -36,75 +38,72 @@ def event(o, d=(0, 0, -1), maxt=1.0, p=None):
     return ev
 
 
-def scalar(x):
-    return x[0] if dr.is_jit_v(x) else x
-
-
-def cut(o, d, maxt):
-    """
-    Cut a world segment at the box's lateral faces as the integrator does:
-    pieces in the box (re-entering exactly on the opposite face), their
-    length and cell, and whether they end on a face.
-    """
-    lo, hi = PBOX["pbox_min"], PBOX["pbox_max"]
-    period = mi.Vector3f(hi[0] - lo[0], hi[1] - lo[1], 0)
-    d = dr.normalize(mi.Vector3f(d))
-    o = mi.Point3f(o)
-    cell = [scalar(dr.floor((o[i] - lo[i]) / period[i])) for i in range(2)]
-    o = o - mi.Vector3f(cell[0], cell[1], 0) * period
-    pieces = []
-    while True:
-        cell_v = mi.Vector3f(cell[0], cell[1], 0)
-        t_far = [((hi[i] if scalar(d[i]) > 0 else lo[i]) - scalar(o[i])) / scalar(d[i])
-                 if scalar(d[i]) != 0 else dr.inf for i in range(2)]
-        i = 0 if t_far[0] < t_far[1] else 1  # no corner in SEGMENTS
-        t = t_far[i]
-        if t >= maxt:
-            return pieces + [(o, maxt, cell_v, False)]
-        pieces.append((o, t, cell_v, True))
-        maxt -= t
-        p = o + t * d
-        p[1 - i] = dr.clip(p[1 - i], lo[1 - i], hi[1 - i])
-        p[i] = lo[i] if scalar(d[i]) > 0 else hi[i]
-        cell[i] += 1 if scalar(d[i]) > 0 else -1
-        o = p
-
-
 SEGMENTS = [
     # (origin, direction, length): from above the grid, inside it, below it,
     # far from the box, from a box edge.
     ([0.1, 0.5, 1.5], [0.7, 0.4, -0.3], 6.0),
     ([2.3, -1.7, 0.6], [-0.8, 0.5, -0.1], 9.0),
     ([-4.1, 3.3, -0.2], [0.3, -0.9, 0.2], 7.0),
-    ([0.0, 0.3, 0.5], [1.0, 0.0, 0.0], 5.0),
+    ([0.0, 0.3, 0.45], [1.0, 0.0, 0.0], 5.0),
     ([-0.37, 0.21, 1.2], [1.13, 0.5, -0.45], 4.0),
     ([0.2, 0.7, 2.0], [0.01, -0.02, -1.0], 3.0),
 ]
+
+
+def crossings(grid, res):
+    """
+    Face crossings of SEGMENTS with the grid repeated with the box's period,
+    in double precision: {(D, F, X, Y, Z): count}.
+    """
+    lo, hi = grid["bbox_min"], grid["bbox_max"]
+    pmin = PBOX["pbox_min"]
+    period = [PBOX["pbox_max"][i] - pmin[i] for i in range(2)] + [0.0]
+    size = [(hi[i] - lo[i]) / res[i] for i in range(3)]
+    count = {}
+    for o, d, maxt in SEGMENTS:
+        norm = math.hypot(*d)
+        d = [x / norm for x in d]
+        for a in range(3):
+            if d[a] == 0:
+                continue
+            # Copies of the grid the segment reaches along a (z: one)
+            ks = [0]
+            if a < 2:
+                ends = sorted([o[a], o[a] + maxt * d[a]])
+                ks = range(math.floor((ends[0] - hi[a]) / period[a]),
+                           math.ceil((ends[1] - lo[a]) / period[a]) + 1)
+            for k in ks:
+                for i in range(res[a] + 1):
+                    t = (lo[a] + i * size[a] + k * period[a] - o[a]) / d[a]
+                    if not 0 < t < maxt:
+                        continue
+                    p = [o[b] + t * d[b] for b in range(3)]
+                    for b in range(2):
+                        p[b] -= math.floor((p[b] - pmin[b]) / period[b]) * period[b]
+                    idx = [math.floor((p[b] - lo[b]) / size[b]) for b in range(3)]
+                    idx[a] = i
+                    if all(0 <= idx[b] < res[b] for b in range(3) if b != a):
+                        key = (int(d[a] > 0), a, *idx)
+                        count[key] = count.get(key, 0) + 1
+    return count
 
 
 @pytest.mark.parametrize("variant", ["scalar_rgb", "scalar_mono_double", "llvm_ad_rgb"])
 @pytest.mark.parametrize("grid", [GRID_EQUAL, GRID_MARGIN])
 def test_voxelflux_walk(request, variant, grid):
     request.getfixturevalue("variant_" + variant)
-    # The same face crossings as the integrator's pieces in the box, whether
-    # the box accumulator gets the pieces in world coordinates or the whole
-    # segment.
-    base = {"type": "voxelflux", **grid, "res_x": 2, "res_y": 3, "res_z": 2}
-    ref, pieces, whole = load(base), load({**base, **PBOX}), load({**base, **PBOX})
-    lo, hi = PBOX["pbox_min"], PBOX["pbox_max"]
-    period = mi.Vector3f(hi[0] - lo[0], hi[1] - lo[1], 0)
-
+    # Each crossing of a face of the repeated grid is recorded once, with no
+    # tolerance, also where the grid's faces are the box's.
+    res = [2, 3, 2]
+    acc = load({"type": "voxelflux", **grid, **PBOX, "res_x": 2, "res_y": 3, "res_z": 2})
     for o, d, maxt in SEGMENTS:
-        for p, t, cell, on_face in cut(o, d, maxt):
-            # The grid is inside the box: past its face, the DDA stops at the
-            # grid's exit, whatever the rounding of t.
-            ref.accumulate(event(p, d, dr.inf if on_face else t), mi.Spectrum(1.0))
-            pieces.accumulate(event(p + cell * period, d, t), mi.Spectrum(1.0))
-        whole.accumulate(event(o, d, maxt), mi.Spectrum(1.0))
+        acc.accumulate(event(o, d, maxt), mi.Spectrum(1.0))
 
-    assert dr.sum(data(ref), axis=None) > 0
-    assert dr.all(data(pieces) == data(ref), axis=None)
-    assert dr.all(data(whole) == data(ref), axis=None)
+    ref = dr.zeros(mi.TensorXf, (2, 3, 3, 4, 3, 1))
+    for key, n in crossings(grid, res).items():
+        ref[key + (0,)] = n
+    assert dr.sum(ref, axis=None) > 0
+    assert dr.all(data(acc) == ref, axis=None)
 
 
 def test_fold_points(variant_scalar_rgb):
