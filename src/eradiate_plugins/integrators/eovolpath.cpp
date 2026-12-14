@@ -6,7 +6,11 @@
 #include <mitsuba/render/records.h>
 #include <mitsuba/render/medium.h>
 #include <mitsuba/render/phase.h>
-
+#include <mitsuba/render/scene.h>
+#include <mitsuba/render/shape.h>
+#include <mitsuba/render/eradiate/path_matcher.h>
+#include <mitsuba/core/string.h>
+#include <unordered_set>
 
 NAMESPACE_BEGIN(mitsuba)
 
@@ -127,6 +131,14 @@ EO Volumetric path tracer (:monosp:`eovolpath`)
    - |bool|
    - Hide directly visible emitters. (Default: no, i.e. |false|)
 
+ * - lpe
+   - |string|
+   - Light path expression AOVs, ``"name: pattern; name: pattern"``. Each AOV
+     receives the contributions of the paths its pattern matches (see
+     :ref:`sec-user-guide-lpe`). Output channels are ``name.Y`` in monochromatic
+     variants, ``name.R``, ``name.G``, ``name.B`` otherwise. At most 32
+     patterns. (Default: none)
+
 This plugin provides a volumetric path tracer catered towards Earth Observation simulations that can
 be used to compute solutions of the radiative transfer equation. Its implementation
 makes use of multiple importance sampling to combine BSDF and phase function sampling with direct
@@ -154,7 +166,8 @@ class EOVolumetricPathIntegrator : public MonteCarloIntegrator<Float, Spectrum> 
 public:
     MI_IMPORT_BASE(MonteCarloIntegrator, m_max_depth, m_rr_depth, m_hide_emitters)
     MI_IMPORT_TYPES(Scene, Sampler, Emitter, EmitterPtr, BSDF, BSDFPtr, Medium,
-                    MediumPtr, PhaseFunction, PhaseFunctionContext)
+                    MediumPtr, PhaseFunction, PhaseFunctionContext, Sensor)
+    using PathMatcher = PathMatcher<Float, Spectrum>;
 
 private:
 
@@ -172,11 +185,34 @@ private:
         Float split_weight_rr;
         UInt32 path_flag;
         UInt32 local_depth;
+        UInt32 lpe_state;
 
         DRJIT_STRUCT(PathState, active, depth, ray, throughput, \
             medium, eta, last_scatter_event, last_scatter_direction_pdf, \
             specular_chain, valid_ray, split_weight_rr, \
-            path_flag, local_depth)
+            path_flag, local_depth, lpe_state)
+    };
+
+    /**
+     * \brief One contribution sum per LPE AOV.
+     *
+     * Wraps the vector with its own traversal: dr::while_loop doesn't write
+     * back the elements of a std::vector (iterated by copy).
+     */
+    struct LpeSums {
+        std::vector<Spectrum> sums;
+
+        void traverse_1_cb_ro(void *p, void (*fn)(void *, uint64_t, const char *,
+                                                  const char *)) const {
+            for (const Spectrum &s : sums)
+                dr::traverse_1_fn_ro(s, p, fn);
+        }
+
+        void traverse_1_cb_rw(void *p, uint64_t (*fn)(void *, uint64_t, const char *,
+                                                      const char *)) {
+            for (Spectrum &s : sums)
+                dr::traverse_1_fn_rw(s, p, fn);
+        }
     };
 
     static constexpr size_t LS_STACK_SIZE = 4;
@@ -192,8 +228,9 @@ private:
         Int32 stack_counter;  // -1 means empty (no saved state)
         Sampler* sampler;
         Mask active;
+        LpeSums lpe;
 
-        DRJIT_STRUCT(LoopState, current, result, stack, counts, stack_counter, sampler, active)
+        DRJIT_STRUCT(LoopState, current, result, stack, counts, stack_counter, sampler, active, lpe)
     };
 
 public:
@@ -240,6 +277,56 @@ public:
 
         if (m_use_nle && m_nle_max_clone_depth < m_nle_nee_per_clone )
             Throw("`nle_max_clone_depth` must be larger or equal to `nle_nee_per_clone`.");
+
+        // LPE AOVs: "name: pattern; name: pattern". Split on the first ':'
+        // only, as ',' appears in patterns ("<S,tag>", "{m,n}").
+        std::vector<std::string> patterns;
+        std::unordered_set<std::string> names;
+        for (const std::string &item :
+             string::tokenize(props.get<std::string_view>("lpe", ""), ";")) {
+            if (string::trim(item).empty())
+                continue;
+            size_t colon = item.find(':');
+            std::string name = colon == std::string::npos ? "" : string::trim(item.substr(0, colon)),
+                        pattern = colon == std::string::npos ? "" : string::trim(item.substr(colon + 1));
+            if (name.empty() || pattern.empty())
+                Throw("Invalid LPE AOV \"%s\": expected \"name: pattern\".", item);
+            if (!names.insert(name).second)
+                Throw("Duplicate LPE AOV name \"%s\".", name);
+            m_lpe_names.push_back(name);
+            patterns.push_back(pattern);
+        }
+        if (!patterns.empty())
+            m_matcher = PathMatcher(patterns, /* reverse = */ false);
+    }
+
+    TensorXf render(Scene *scene, Sensor *sensor, UInt32 seed, uint32_t spp,
+                    bool develop, bool evaluate) override {
+        if (!m_lpe_names.empty())
+            m_matcher.bind(scene->tag_names());
+        return Base::render(scene, sensor, seed, spp, develop, evaluate);
+    }
+
+    std::vector<std::string> aov_names() const override {
+        std::vector<std::string> result;
+        for (const std::string &name : m_lpe_names) {
+            if constexpr (is_monochromatic_v<Spectrum>) {
+                result.push_back(name + ".Y");
+            } else {
+                for (const char *c : { ".R", ".G", ".B" })
+                    result.push_back(name + c);
+            }
+        }
+        return result;
+    }
+
+    /// Add \c contrib to the AOVs whose pattern matches the path ended by L.
+    void accumulate_lpe(LpeSums &lpe, const UInt32 &state,
+                        const Spectrum &contrib, Mask active) const {
+        UInt32 nee_state = m_matcher.push(state, +PathSymbol::L, 0u, active);
+        UInt32 accept = m_matcher.accepts(nee_state, active);
+        for (size_t i = 0; i < lpe.sums.size(); ++i)
+            dr::masked(lpe.sums[i], active && PathMatcher::pass(i, accept)) += contrib;
     }
 
     // === Stack helpers ===
@@ -331,9 +418,10 @@ public:
                                      Sampler *sampler,
                                      const RayDifferential3f &ray_,
                                      const Medium *initial_medium,
-                                     Float * /* aovs */,
+                                     Float *aovs,
                                      Mask active) const override {
         MI_MASKED_FUNCTION(ProfilerPhase::SamplingIntegratorSample, active);
+        const bool use_lpe = !m_lpe_names.empty();
         // If there is an environment emitter and emitters are visible: all rays will be valid
         // Otherwise, it will depend on whether a valid interaction is sampled
         Mask valid_ray = !m_hide_emitters && (scene->environment() != nullptr);
@@ -363,6 +451,11 @@ public:
             dr::select(m_use_nle, +PathTypeFlag::Mother, +PathTypeFlag::Standard);
         Float split_weight_rr = 1.f;
 
+        // Paths start at the camera.
+        UInt32 lpe_state = 0;
+        if (use_lpe)
+            lpe_state = m_matcher.push(m_matcher.start(), +PathSymbol::C, 0u, active);
+
         /* Set up a Dr.Jit loop (optimizes away to a normal loop in scalar mode,
            generates wavefront or megakernel renderer based on configuration).
            Register everything that changes as part of the loop here */
@@ -379,7 +472,8 @@ public:
             valid_ray,
             split_weight_rr,
             path_flag,
-            local_depth
+            local_depth,
+            lpe_state
         };
 
         PathStack stack;
@@ -397,7 +491,8 @@ public:
             counts,
             stack_counter,
             sampler,
-            active
+            active,
+            LpeSums{ std::vector<Spectrum>(m_lpe_names.size(), Spectrum(0.f)) }
         };
 
         // Base sentinel: push the initial path state with count 1 so that
@@ -406,7 +501,7 @@ public:
 
         dr::tie(ls) = dr::while_loop(dr::make_tuple(ls),
             [](const LoopState& ls) { return ls.active; }, // LoopState active flag
-            [this, scene, channel](LoopState& ls) {
+            [this, scene, channel, use_lpe](LoopState& ls) {
 
             Mask& active = ls.current.active; // PathState active flag
             UInt32& depth = ls.current.depth;
@@ -423,6 +518,7 @@ public:
             Float& split_weight_rr = ls.current.split_weight_rr;
             UInt32& path_flag    = ls.current.path_flag;
             UInt32& local_depth  = ls.current.local_depth;
+            UInt32& lpe_state    = ls.current.lpe_state;
 
             MediumInteraction3f mei = dr::zeros<MediumInteraction3f>();
             SurfaceInteraction3f si = dr::zeros<SurfaceInteraction3f>();
@@ -516,6 +612,11 @@ public:
                 auto [phase, phase_mei] = mei.medium->phase_function(
                     mei, medium_component, act_medium_scatter);
 
+                if (use_lpe)
+                    lpe_state = m_matcher.push(lpe_state, +PathSymbol::V,
+                                               phase->tag(act_medium_scatter),
+                                               act_medium_scatter);
+
                 // --------------------- NLE setup ---------------------
                 Mask use_nle = act_medium_scatter && m_use_nle;
 
@@ -575,8 +676,11 @@ public:
 
                         auto [emitted, ds_out] = sample_emitter(
                             ds, emitter_val, mei, scene, sampler, medium, channel, active_nee);
-                        dr::masked(result, active_nee) += throughput * phase_val * emitted *
+                        Spectrum contrib = throughput * phase_val * emitted *
                             mis_weight(ds.pdf, dr::select(ds.delta, 0.f, phase_pdf));
+                        dr::masked(result, active_nee) += contrib;
+                        if (use_lpe)
+                            accumulate_lpe(ls.lpe, lpe_state, contrib, active_nee);
                     }
                 }
 
@@ -693,6 +797,8 @@ public:
                     Spectrum contrib = dr::select(count_direct, throughput * emitted,
                                                   throughput * mis_weight(last_scatter_direction_pdf, emitter_pdf) * emitted);
                     dr::masked(result, active_e) += contrib;
+                    if (use_lpe)
+                        accumulate_lpe(ls.lpe, lpe_state, contrib, active_e);
                 }
             }
             active_surface &= si.is_valid();
@@ -715,6 +821,17 @@ public:
                 // --------------------- Emitter sampling ---------------------
                 BSDFContext ctx;
                 BSDFPtr bsdf  = si.bsdf(ray);
+
+                // State after this surface's S event: used by NEE, kept if the
+                // sampled lobe is non-null. The BSDF's tag, else the shape's.
+                UInt32 surface_lpe_state = lpe_state;
+                if (use_lpe) {
+                    UInt32 bsdf_tag  = bsdf->tag(active_surface);
+                    UInt32 shape_tag = si.shape->tag(active_surface && bsdf_tag == 0u);
+                    UInt32 tag = dr::select(bsdf_tag != 0u, bsdf_tag, shape_tag);
+                    surface_lpe_state = m_matcher.push(lpe_state, +PathSymbol::S,
+                                                       tag, active_surface);
+                }
 
                 Mask active_e = active_surface && has_flag(bsdf->flags(), BSDFFlags::Smooth) && (depth + 1 < (uint32_t) m_max_depth);
                 Mask perform_ddis = m_use_ddis_surface
@@ -766,8 +883,11 @@ public:
                     if (dr::any_or<true>(active_nee)) {
                         auto [emitted, ds_out] = sample_emitter(
                             ds, emitter_val, si, scene, sampler, medium, channel, active_nee);
-                        dr::masked(result, active_nee) += throughput * bsdf_val *
+                        Spectrum contrib = throughput * bsdf_val *
                             mis_weight(ds.pdf, dr::select(ds.delta, 0.f, bsdf_pdf)) * emitted;
+                        dr::masked(result, active_nee) += contrib;
+                        if (use_lpe)
+                            accumulate_lpe(ls.lpe, surface_lpe_state, contrib, active_nee);
                     }
                 }
 
@@ -794,6 +914,7 @@ public:
                     // create_clone already ensures that this is a non Null BSDF
                     mps.depth               += 1;
                     mps.last_scatter_event  = si;
+                    mps.lpe_state           = surface_lpe_state;
                     mps.valid_ray           = true;
 
                     mps.specular_chain = specular_chain || has_flag(bs.sampled_type, BSDFFlags::Delta);
@@ -862,6 +983,7 @@ public:
                 dr::masked(ray, active_surface) = bsdf_ray;
 
                 dr::masked(depth, non_null_bsdf) += 1;
+                dr::masked(lpe_state, non_null_bsdf) = surface_lpe_state;
                 // skip surface creation event to start at local depth 0
                 dr::masked(local_depth, non_null_bsdf && !create_clone) += 1;
 
@@ -899,6 +1021,27 @@ public:
             }
         },
         "Volpath integrator");
+
+        for (const Spectrum &sum : ls.lpe.sums) {
+            UnpolarizedSpectrum s = unpolarized_spectrum(sum);
+            if constexpr (is_monochromatic_v<Spectrum>) {
+                *aovs++ = s.x();
+            } else {
+                Color3f rgb;
+                if constexpr (is_rgb_v<Spectrum>) {
+                    rgb = s;
+                } else {
+                    // As the aov integrator: assumes the sensor sampled
+                    // wavelengths with sample_rgb_spectrum().
+                    auto pdf = pdf_rgb_spectrum(ray_.wavelengths);
+                    s *= dr::select(pdf != 0.f, dr::rcp(pdf), 0.f);
+                    rgb = spectrum_to_srgb(s, ray_.wavelengths, active);
+                }
+                *aovs++ = rgb.r();
+                *aovs++ = rgb.g();
+                *aovs++ = rgb.b();
+            }
+        }
 
         return { ls.result, ls.current.valid_ray };
     }
@@ -1079,6 +1222,10 @@ private:
     ScalarUInt32 m_nle_first_clone_depth;
     ScalarUInt32 m_nle_max_clone_depth;
     ScalarUInt32 m_nle_nee_per_clone;
+
+    /// LPE AOV names, in pattern order (bit \c i of \c m_matcher's masks).
+    std::vector<std::string> m_lpe_names;
+    PathMatcher m_matcher;
 };
 
 MI_EXPORT_PLUGIN(EOVolumetricPathIntegrator)
