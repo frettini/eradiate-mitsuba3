@@ -436,6 +436,19 @@ public:
                                              Float *aovs = nullptr,
                                              Mask active = true) const;
 
+    /**
+     * \brief Set up scene-dependent state before rendering.
+     *
+     * Called by \ref render() at the start of each render, before any call to
+     * \ref sample(), as an integrator may be used with several scenes.
+     * Integrators that call the \ref sample() method of a nested integrator
+     * must forward this call to it. The default implementation is a no-op.
+     *
+     * \param scene
+     *    The scene about to be rendered
+     */
+    virtual void set_scene(const Scene *scene);
+
     // =========================================================================
     //! @{ \name Integrator interface implementation
     // =========================================================================

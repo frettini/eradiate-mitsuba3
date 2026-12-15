@@ -92,6 +92,25 @@ def test_lpe_aovs_vroom(variants_all_rgb):
     )
 
 
+def test_lpe_nested_stokes_moment(variants_all_rgb):
+    # Tagged patterns must be bound to the scene through the wrapper
+    lpe = "all: C.*L; floor: C.*<S,floor>.*L; nofloor: CV*L"
+    scene_dict = make_scene(lpe)
+    ref = mi.render(mi.load_dict(scene_dict, optimize=False), spp=16)
+
+    scene_dict["integrator"] = {
+        "type": "stokes_moment",
+        "use_moment": True,
+        "nested": scene_dict["integrator"],
+    }
+    img = mi.render(mi.load_dict(scene_dict, optimize=False), spp=16)
+
+    # Same samples: image and LPE AOVs match the unwrapped integrator
+    n = ref.shape[2]
+    assert dr.sum(ref[:, :, 6:9], axis=None) > 0
+    assert dr.allclose(img[:, :, :n], ref)
+
+
 def test_lpe_aovs_mono(variant_scalar_mono):
     check_lpe_aovs()
 

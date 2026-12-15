@@ -193,30 +193,10 @@ private:
             path_flag, local_depth, lpe_state)
     };
 
-    /**
-     * \brief One contribution sum per LPE AOV.
-     *
-     * Wraps the vector with its own traversal: dr::while_loop doesn't write
-     * back the elements of a std::vector (iterated by copy).
-     */
-    struct LpeSums {
-        std::vector<Spectrum> sums;
-
-        void traverse_1_cb_ro(void *p, void (*fn)(void *, uint64_t, const char *,
-                                                  const char *)) const {
-            for (const Spectrum &s : sums)
-                dr::traverse_1_fn_ro(s, p, fn);
-        }
-
-        void traverse_1_cb_rw(void *p, uint64_t (*fn)(void *, uint64_t, const char *,
-                                                      const char *)) {
-            for (Spectrum &s : sums)
-                dr::traverse_1_fn_rw(s, p, fn);
-        }
-    };
+    // One contribution sum per LPE AOV, traversable.
+    using LPESums = dr::DynamicArray<Spectrum>;
 
     static constexpr size_t LS_STACK_SIZE = 4;
-
     using PathStack = dr::Array<PathState, LS_STACK_SIZE>;
     using CountStack = dr::Array<UInt32, LS_STACK_SIZE>;
 
@@ -228,7 +208,7 @@ private:
         Int32 stack_counter;  // -1 means empty (no saved state)
         Sampler* sampler;
         Mask active;
-        LpeSums lpe;
+        LPESums lpe;
 
         DRJIT_STRUCT(LoopState, current, result, stack, counts, stack_counter, sampler, active, lpe)
     };
@@ -300,11 +280,9 @@ public:
             m_matcher = PathMatcher(patterns, /* reverse = */ false);
     }
 
-    TensorXf render(Scene *scene, Sensor *sensor, UInt32 seed, uint32_t spp,
-                    bool develop, bool evaluate) override {
+    void set_scene(const Scene *scene) override {
         if (!m_lpe_names.empty())
             m_matcher.bind(scene->tag_names());
-        return Base::render(scene, sensor, seed, spp, develop, evaluate);
     }
 
     std::vector<std::string> aov_names() const override {
@@ -321,12 +299,12 @@ public:
     }
 
     /// Add \c contrib to the AOVs whose pattern matches the path ended by L.
-    void accumulate_lpe(LpeSums &lpe, const UInt32 &state,
+    void accumulate_lpe(LPESums &lpe, const UInt32 &state,
                         const Spectrum &contrib, Mask active) const {
         UInt32 nee_state = m_matcher.push(state, +PathSymbol::L, 0u, active);
         UInt32 accept = m_matcher.accepts(nee_state, active);
-        for (size_t i = 0; i < lpe.sums.size(); ++i)
-            dr::masked(lpe.sums[i], active && PathMatcher::pass(i, accept)) += contrib;
+        for (size_t i = 0; i < lpe.size(); ++i)
+            dr::masked(lpe.entry(i), active && PathMatcher::pass(i, accept)) += contrib;
     }
 
     // === Stack helpers ===
@@ -492,7 +470,7 @@ public:
             stack_counter,
             sampler,
             active,
-            LpeSums{ std::vector<Spectrum>(m_lpe_names.size(), Spectrum(0.f)) }
+            LPESums::full_(Spectrum(0.f), m_lpe_names.size())
         };
 
         // Base sentinel: push the initial path state with count 1 so that
@@ -1022,8 +1000,8 @@ public:
         },
         "Volpath integrator");
 
-        for (const Spectrum &sum : ls.lpe.sums) {
-            UnpolarizedSpectrum s = unpolarized_spectrum(sum);
+        for (size_t i = 0; i < ls.lpe.size(); ++i) {
+            UnpolarizedSpectrum s = unpolarized_spectrum(ls.lpe.entry(i));
             if constexpr (is_monochromatic_v<Spectrum>) {
                 *aovs++ = s.x();
             } else {

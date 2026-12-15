@@ -203,6 +203,10 @@ public:
         return { spec, mask };
     }
 
+    void set_scene(const Scene *scene) override {
+        m_integrator->set_scene(scene);
+    }
+
     TensorXf render(Scene *scene,
                     Sensor *sensor,
                     UInt32 seed    = 0,
