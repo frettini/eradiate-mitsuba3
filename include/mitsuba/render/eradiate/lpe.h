@@ -70,6 +70,10 @@ struct LPETables {
  *
  * - <tt>.</tt>: any event,
  *
+ * - <tt>[ab...]</tt>: one event matching any of the listed events,
+ *
+ * - <tt>[^ab...]</tt>: one event, of any type, matching none of them,
+ *
  * - concatenation, alternation <tt>|</tt>, grouping <tt>()</tt>,
  *
  * - repetition <tt>* + ?</tt>, counting <tt>{m} {m,} {m,n}</tt>.

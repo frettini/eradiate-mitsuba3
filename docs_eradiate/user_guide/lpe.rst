@@ -91,6 +91,12 @@ Syntax
      - any event
    * - ``L``, ``C``
      - the emitter, the camera
+   * - ``[...]``
+     - one event matching any of the listed events: ``[<S,leaf><S,trunk>]`` is a
+       leaf or a trunk
+   * - ``[^...]``
+     - one event matching none of the listed events. excludes from **all**
+       events, not only from those of the same type.
 
 Events are combined with the operators below, where ``a`` and ``b`` stand for
 any event or group of events.
@@ -110,7 +116,7 @@ any event or group of events.
      - ``<S,leaf>L|<S,trunk>L``: first event on a leaf or on a trunk
    * - ``(a)``
      - grouping: treats ``a`` as one element for the other operators
-     - ``(<S,leaf>|<S,trunk>)L``: same as above
+     - ``(<S,leaf>|<S,trunk>)L``
 
 Repetition operators repeat the element just before them: ``<S,leaf>S*L``
 repeats ``S`` only, ``(<S,leaf>S)*L`` repeats the pair. Counts are at most 32.

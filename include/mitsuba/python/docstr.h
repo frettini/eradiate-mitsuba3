@@ -13596,6 +13596,10 @@ supports:
 
 - ``.``: any event,
 
+- ``[ab...]``: one event matching any of the listed events,
+
+- ``[^ab...]``: one event, of any type, matching none of them,
+
 - concatenation, alternation ``|``, grouping ``()``,
 
 - repetition ``* + ?``, counting ``{m} {m,} {m,n}``.

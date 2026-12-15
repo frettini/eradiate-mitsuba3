@@ -173,13 +173,13 @@ struct Parser : Reader {
         return r;
     }
 
-    /// Any event with base symbol \c base, except the tagged event \c except.
-    Frag any_event(uint32_t base, uint32_t except = Eps) {
+    /// Symbols with base \c base, except the tagged event \c except.
+    std::vector<uint32_t> base_events(uint32_t base, uint32_t except = Eps) const {
         std::vector<uint32_t> syms{ base };
         for (const auto &[event, sym] : t.tagged_events)
             if (event.first == base && sym != except)
                 syms.push_back(sym);
-        return set(syms);
+        return syms;
     }
 
     // --------------------------------------------------------------- grammar
@@ -253,30 +253,54 @@ struct Parser : Reader {
                 expect(')');
                 return f;
             }
-            case '.': {  // any event: every symbol
-                ++i;
-                std::vector<uint32_t> all(t.n_symbols);
-                for (uint32_t sym = 0; sym < t.n_symbols; ++sym)
-                    all[sym] = sym;
-                return set(all);
-            }
-            case '<': return group();
-            default: {
-                uint32_t base = base_symbol(peek());
-                if (base == Eps)
-                    fail(peek() ? tfm::format("unexpected '%c'", peek())
-                                : std::string("unexpected end"));
-                ++i;
-                return any_event(base);
-            }
+            case '[': return set(event_class());
+            default: return set(event());
         }
     }
 
-    /// <S,tag>, <V,tag>, <S,^tag>, <V,^tag>
-    Frag group() {
-        Tag tag = read_tag();
-        uint32_t sym = t.tagged_events.at({ tag.base, tag.name });
-        return tag.exclude ? any_event(tag.base, sym) : set({ sym });
+    /// Symbols matched by a single event: C, L, S, V, ., <S,tag>, <S,^tag>, ...
+    std::vector<uint32_t> event() {
+        if (peek() == '<') {
+            Tag tag = read_tag();
+            uint32_t sym = t.tagged_events.at({ tag.base, tag.name });
+            return tag.exclude ? base_events(tag.base, sym)
+                               : std::vector<uint32_t>{ sym };
+        }
+        if (peek() == '.') {  // any event: every symbol
+            ++i;
+            std::vector<uint32_t> all(t.n_symbols);
+            for (uint32_t sym = 0; sym < t.n_symbols; ++sym)
+                all[sym] = sym;
+            return all;
+        }
+        uint32_t base = base_symbol(peek());
+        if (base == Eps)
+            fail(peek() ? tfm::format("unexpected '%c'", peek())
+                        : std::string("unexpected end"));
+        ++i;
+        return base_events(base);
+    }
+
+    /// [ab...]: union of the listed events, [^ab...]: its complement.
+    std::vector<uint32_t> event_class() {
+        ++i;
+        bool negate = peek() == '^';
+        if (negate)
+            ++i;
+        std::vector<bool> listed(t.n_symbols, false);
+        do {
+            for (uint32_t sym : event())
+                listed[sym] = true;
+        } while (peek() != ']' && peek() != '\0');
+        expect(']');
+
+        std::vector<uint32_t> syms;
+        for (uint32_t sym = 0; sym < t.n_symbols; ++sym)
+            if (listed[sym] != negate)
+                syms.push_back(sym);
+        if (syms.empty())
+            fail("event class matches nothing");
+        return syms;
     }
 };
 

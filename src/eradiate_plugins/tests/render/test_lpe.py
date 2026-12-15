@@ -87,6 +87,16 @@ def test_trap_state_is_sticky():
         "C<a>L",
         "C<X,a>L",
         "C)",
+        "C[]L",
+        "C[^]L",
+        "C[SL",
+        "C[",
+        "CS]L",
+        "C[S|V]L",
+        "C[S^V]L",
+        "C[(S)]L",
+        "C[^.]L",
+        "C[^CLSV]L",
     ],
 )
 def test_invalid_patterns_raise(pattern):
@@ -152,6 +162,42 @@ def test_exclusion():
     assert run(t, ["C", "<V,a>", "L"]) == 0
 
 
+EVENTS = ["C", "L", "S", "<S,a>", "<S,b>", "<S,c>", "V", "<V,a>"]
+
+
+@pytest.mark.parametrize(
+    "pattern, expected",
+    [
+        ("[<S,a><S,b>]", {"<S,a>", "<S,b>"}),
+        ("[S<S,a>]", {"S", "<S,a>", "<S,b>", "<S,c>"}),
+        ("[<S,a>VL]", {"<S,a>", "V", "<V,a>", "L"}),
+        ("[<S,^a><S,b>]", {"S", "<S,b>", "<S,c>"}),
+        # Union of exclusions: excludes nothing.
+        ("[<S,^a><S,^b>]", {"S", "<S,a>", "<S,b>", "<S,c>"}),
+        ("[.]", set(EVENTS)),
+        # The complement is over every event, not only surfaces.
+        ("[^<S,a><S,b>]", {"C", "L", "S", "<S,c>", "V", "<V,a>"}),
+        ("[^<S,a><S,b>VLC]", {"S", "<S,c>"}),
+        ("[^<S,^a>]", {"C", "L", "<S,a>", "V", "<V,a>"}),
+    ],
+)
+def test_event_class(pattern, expected):
+    # The second pattern makes every tagged event a symbol of its own.
+    t = mi.lpe_compile([pattern, "<S,a><S,b><S,c><V,a>"])
+    assert {e for e in EVENTS if run(t, [e]) & 0b1} == expected
+    # Exactly one event.
+    assert run(t, []) == 0
+    assert run(t, ["<S,a>", "<S,a>"]) == 0
+
+
+def test_event_class_repetition():
+    t = mi.lpe_compile(["C[<S,a><S,b>]{2,3}L", "C(<S,a>|<S,b>){2,3}L"])
+    assert run(t, ["C", "<S,a>", "L"]) == 0
+    assert run(t, ["C", "<S,a>", "<S,b>", "L"]) == 0b11
+    assert run(t, ["C", "<S,b>", "<S,b>", "<S,a>", "L"]) == 0b11
+    assert run(t, ["C", "<S,a>", "S", "L"]) == 0
+
+
 def test_reverse():
     """The reversed tables accept exactly the event-reversed paths."""
     patterns = [
@@ -160,6 +206,7 @@ def test_reverse():
         "CS+(V|<S,^a>)L",
         "C<S,b>*.L",
         "C<V,^b>L",
+        "C[^<S,a>V]+[<V,a>L]",
     ]
     fwd = mi.lpe_compile(patterns)
     rev = mi.lpe_compile(patterns, reverse=True)
@@ -173,7 +220,7 @@ def test_reverse():
             mask = run(fwd, path)
             assert run(rev, path[::-1]) == mask
             seen |= mask
-    assert seen == 0b11111
+    assert seen == 0b111111
 
 
 def test_state_cap():
