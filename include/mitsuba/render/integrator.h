@@ -436,6 +436,33 @@ public:
                                              Float *aovs = nullptr,
                                              Mask active = true) const;
 
+    // #ERADIATE_CHANGE_BEGIN: Ray weight applied to AOVs
+    /**
+     * \brief Sample the incident radiance along a ray and apply the ray weight
+     * returned by the sensor.
+     *
+     * The default implementation multiplies the spectrum returned by
+     * \ref sample() by \c ray_weight and leaves the AOVs unweighted.
+     * Integrators whose AOVs depend on radiance must override this method to
+     * weight them too.
+     *
+     * In spectral variants, \c ray_weight includes the inverse of the wavelength
+     * sampling density: weighted AOVs must not be divided by it again.
+     *
+     * \param ray_weight
+     *    Importance weight of the ray, returned by the sensor.
+     *
+     * See \ref sample() for the other parameters and the return value.
+     */
+    virtual std::pair<Spectrum, Mask> sample_weighted(const Scene *scene,
+                                                      Sampler *sampler,
+                                                      const RayDifferential3f &ray,
+                                                      const Spectrum &ray_weight,
+                                                      const Medium *medium = nullptr,
+                                                      Float *aovs = nullptr,
+                                                      Mask active = true) const;
+    // #ERADIATE_CHANGE_END
+
     /**
      * \brief Set up scene-dependent state before rendering.
      *

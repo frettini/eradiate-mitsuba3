@@ -394,10 +394,20 @@ public:
 
     std::pair<Spectrum, Mask> sample(const Scene *scene,
                                      Sampler *sampler,
-                                     const RayDifferential3f &ray_,
-                                     const Medium *initial_medium,
+                                     const RayDifferential3f &ray,
+                                     const Medium *medium,
                                      Float *aovs,
                                      Mask active) const override {
+        return sample_weighted(scene, sampler, ray, Spectrum(1.f), medium, aovs, active);
+    }
+
+    std::pair<Spectrum, Mask> sample_weighted(const Scene *scene,
+                                              Sampler *sampler,
+                                              const RayDifferential3f &ray_,
+                                              const Spectrum &ray_weight,
+                                              const Medium *initial_medium,
+                                              Float *aovs,
+                                              Mask active) const override {
         MI_MASKED_FUNCTION(ProfilerPhase::SamplingIntegratorSample, active);
         const bool use_lpe = !m_lpe_names.empty();
         // If there is an environment emitter and emitters are visible: all rays will be valid
@@ -1001,27 +1011,22 @@ public:
         "Volpath integrator");
 
         for (size_t i = 0; i < ls.lpe.size(); ++i) {
-            UnpolarizedSpectrum s = unpolarized_spectrum(ls.lpe.entry(i));
+            UnpolarizedSpectrum s = unpolarized_spectrum(ray_weight * ls.lpe.entry(i));
             if constexpr (is_monochromatic_v<Spectrum>) {
                 *aovs++ = s.x();
             } else {
                 Color3f rgb;
-                if constexpr (is_rgb_v<Spectrum>) {
+                if constexpr (is_rgb_v<Spectrum>)
                     rgb = s;
-                } else {
-                    // As the aov integrator: assumes the sensor sampled
-                    // wavelengths with sample_rgb_spectrum().
-                    auto pdf = pdf_rgb_spectrum(ray_.wavelengths);
-                    s *= dr::select(pdf != 0.f, dr::rcp(pdf), 0.f);
+                else
                     rgb = spectrum_to_srgb(s, ray_.wavelengths, active);
-                }
                 *aovs++ = rgb.r();
                 *aovs++ = rgb.g();
                 *aovs++ = rgb.b();
             }
         }
 
-        return { ls.result, ls.current.valid_ray };
+        return { ray_weight * ls.result, ls.current.valid_ray };
     }
 
     /// Inner overload: ds and emitter_val pre-sampled; does shadow/transmittance traversal only.

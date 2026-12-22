@@ -118,13 +118,24 @@ public:
                                      const Medium *medium,
                                      Float *aovs,
                                      Mask active) const override {
+        return sample_weighted(scene, sampler, ray, Spectrum(1.f), medium, aovs, active);
+    }
+
+    std::pair<Spectrum, Mask> sample_weighted(const Scene *scene,
+                                              Sampler *sampler,
+                                              const RayDifferential3f &ray,
+                                              const Spectrum &ray_weight,
+                                              const Medium *medium,
+                                              Float *aovs,
+                                              Mask active) const override {
         MI_MASKED_FUNCTION(ProfilerPhase::SamplingIntegratorSample, active);
 
         size_t stokes_offset = m_use_stokes ? 12 : 0;
 
-        // Child writes its AOVs after the Stokes block (if any)
-        auto [spec, mask] = m_integrator->sample(
-            scene, sampler, ray, medium, aovs + stokes_offset, active);
+        // Child writes its AOVs after the Stokes block (if any). All values
+        // below, including the second moments, are derived from weighted ones.
+        auto [spec, mask] = m_integrator->sample_weighted(
+            scene, sampler, ray, ray_weight, medium, aovs + stokes_offset, active);
 
         // spec_for_moment may be updated to the rotated spectrum below
         Spectrum spec_for_moment = spec;
@@ -162,10 +173,7 @@ public:
                         rgb = spec_rot.entry(i, 0);
                     } else {
                         static_assert(is_spectral_v<Spectrum>);
-                        auto pdf = pdf_rgb_spectrum(ray.wavelengths);
-                        UnpolarizedSpectrum _spec =
-                            spec_rot.entry(i, 0) * dr::select(pdf != 0.f, dr::rcp(pdf), 0.f);
-                        rgb = spectrum_to_srgb(_spec, ray.wavelengths, active);
+                        rgb = spectrum_to_srgb(spec_rot.entry(i, 0), ray.wavelengths, active);
                     }
                     *aovs_s++ = rgb.r(); *aovs_s++ = rgb.g(); *aovs_s++ = rgb.b();
                 }
@@ -186,8 +194,6 @@ public:
                 xyz = srgb_to_xyz(spec_u, active);
             } else {
                 static_assert(is_spectral_v<Spectrum>);
-                auto pdf = pdf_rgb_spectrum(ray.wavelengths);
-                spec_u *= dr::select(pdf != 0.f, dr::rcp(pdf), 0.f);
                 xyz = spectrum_to_xyz(spec_u, ray.wavelengths, active);
             }
 

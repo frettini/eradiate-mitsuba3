@@ -92,6 +92,43 @@ def test_lpe_aovs_vroom(variants_all_rgb):
     )
 
 
+def check_ray_weight(sensor):
+    """
+    AOVs get the ray weight of the sensor, squared for second moments. It is 0
+    outside the image circle of 'fisheye', and different from 1 for
+    'distantflux'.
+    """
+    scene_dict = make_scene("all: C.*L")
+    film = {**scene_dict["sensor"]["film"], "width": 8, "height": 8}
+    scene_dict["sensor"] = {"type": sensor, "film": film}
+    if sensor == "fisheye":
+        scene_dict["sensor"]["to_world"] = mi.ScalarTransform4f().look_at(
+            origin=[0, 0, 4], target=[0, 0, 0], up=[0, 1, 0]
+        )
+        scene_dict["sensor"]["fov"] = 30
+    scene_dict["integrator"] = {
+        "type": "stokes_moment",
+        "use_moment": True,
+        "nested": scene_dict["integrator"],
+    }
+    # With one sample per pixel, second moments are the squared values
+    img = mi.render(mi.load_dict(scene_dict, optimize=False), spp=1)
+
+    # Layers: image, LPE, XYZ, then second moments of the LPE and XYZ
+    n = 1 if mi.is_monochromatic else 3
+    image, lpe, xyz = img[:, :, :n], img[:, :, n : 2 * n], img[:, :, 2 * n : 2 * n + 3]
+    m2_lpe, m2_xyz = img[:, :, 2 * n + 3 : 3 * n + 3], img[:, :, 3 * n + 3 :]
+
+    assert dr.sum(image, axis=None) > 0
+    assert dr.allclose(lpe, image)
+    assert dr.allclose(m2_lpe, dr.square(image))
+    assert dr.allclose(m2_xyz, dr.square(xyz))
+    if mi.is_monochromatic:
+        assert dr.allclose(xyz[:, :, :1], image)
+    if sensor == "fisheye":
+        assert dr.all(img[0, 0] == 0, axis=None)
+
+
 def test_lpe_nested_stokes_moment(variants_all_rgb):
     # Tagged patterns must be bound to the scene through the wrapper
     lpe = "all: C.*L; floor: C.*<S,floor>.*L; nofloor: CV*L"
@@ -109,6 +146,21 @@ def test_lpe_nested_stokes_moment(variants_all_rgb):
     n = ref.shape[2]
     assert dr.sum(ref[:, :, 6:9], axis=None) > 0
     assert dr.allclose(img[:, :, :n], ref)
+
+
+@pytest.mark.parametrize("sensor", ["fisheye", "distantflux"])
+def test_lpe_ray_weight(variants_all_rgb, sensor):
+    check_ray_weight(sensor)
+
+
+@pytest.mark.parametrize("sensor", ["fisheye", "distantflux"])
+def test_lpe_ray_weight_mono(variant_scalar_mono, sensor):
+    check_ray_weight(sensor)
+
+
+@pytest.mark.parametrize("sensor", ["fisheye", "distantflux"])
+def test_lpe_ray_weight_spectral(variant_scalar_spectral, sensor):
+    check_ray_weight(sensor)
 
 
 def test_lpe_aovs_mono(variant_scalar_mono):

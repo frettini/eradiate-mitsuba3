@@ -489,10 +489,12 @@ SamplingIntegrator<Float, Spectrum>::render_sample(const Scene *scene,
 
     const Medium *medium = sensor->medium();
 
-    auto [spec, valid] = sample(scene, sampler, ray, medium,
+    // #ERADIATE_CHANGE_BEGIN: Ray weight applied to AOVs
+    auto [spec, valid] = sample_weighted(scene, sampler, ray, ray_weight, medium,
                aovs + (has_alpha ? 5 : 4) /* skip R,G,B,[A],W */, active);
 
-    UnpolarizedSpectrum spec_u = unpolarized_spectrum(ray_weight * spec);
+    UnpolarizedSpectrum spec_u = unpolarized_spectrum(spec);
+    // #ERADIATE_CHANGE_END
 
     if (unlikely(has_flag(film->flags(), FilmFlags::Special))) {
         film->prepare_sample(spec_u, ray.wavelengths, aovs,
@@ -533,6 +535,20 @@ SamplingIntegrator<Float, Spectrum>::sample(const Scene * /* scene */,
                                             Mask /* active */) const {
     NotImplementedError("sample");
 }
+
+// #ERADIATE_CHANGE_BEGIN: Ray weight applied to AOVs
+MI_VARIANT std::pair<Spectrum, typename SamplingIntegrator<Float, Spectrum>::Mask>
+SamplingIntegrator<Float, Spectrum>::sample_weighted(const Scene *scene,
+                                                     Sampler *sampler,
+                                                     const RayDifferential3f &ray,
+                                                     const Spectrum &ray_weight,
+                                                     const Medium *medium,
+                                                     Float *aovs,
+                                                     Mask active) const {
+    auto [spec, valid] = sample(scene, sampler, ray, medium, aovs, active);
+    return { ray_weight * spec, valid };
+}
+// #ERADIATE_CHANGE_END
 
 // -----------------------------------------------------------------------------
 
