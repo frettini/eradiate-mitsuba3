@@ -1,18 +1,19 @@
 import mitsuba as mi
 import drjit as dr
 
+from ..tools import rectangle
 from .utils import render_accumulator
 
 ACC = {"type": "absorbedflux", "bbox_min": [-2, -2, -2], "bbox_max": [2, 2, 2]}
 
 
-def light(z=1.0, direction=(0, 0, -1)):
+def light(z=1.0, direction=(0, 0, -1), lo=(-0.5, -0.5), hi=(0.5, 0.5), **kwargs):
     return {
-        "type": "directionalpatch",
-        "patch_min": [-0.5, -0.5, z],
-        "patch_max": [0.5, 0.5, z],
+        "type": "directionaltarget",
+        "target": rectangle(lo, hi, z),
         "irradiance": 1.0,
         "direction": list(direction),
+        **kwargs,
     }
 
 
@@ -36,7 +37,7 @@ def test_absorbedflux(variant_scalar_rgb):
 def closed_box(bsdf, direction):
     return {
         "surface": {"type": "cube", "flip_normals": True, "bsdf": bsdf},
-        "light": light(0.1, direction),
+        "light": light(0.1, direction, ray_offset=0.0),  # rays start inside
     }
 
 
@@ -76,7 +77,7 @@ def test_back_face(variant_scalar_mono):
             "leaf": {"type": "rectangle", "bsdf": {"type": "diffuse", "reflectance": 0.5},
                      "to_world": mi.ScalarTransform4f().translate([0, 0, 0.5])
                      @ mi.ScalarTransform4f().scale(0.1)},
-            "light": {**light(), "patch_min": [-2, -2, 1.5], "patch_max": [2, 2, 1.5]},
+            "light": light(1.5, lo=(-2, -2), hi=(2, 2)),
         },
         spp=1000,
         integrator={"pbox_min": [-2, -2, -1.5], "pbox_max": [2, 2, 1.5]},
@@ -91,7 +92,7 @@ def test_absorbed_voxels(variant_scalar_rgb):
          "res_x": 2, "res_y": 1, "res_z": 3},
         {
             "surface": {"type": "rectangle", "bsdf": {"type": "diffuse", "reflectance": 0.7}},
-            "light": {**light(), "patch_min": [0.0, -1, 1.0], "patch_max": [1.0, 1.0, 1.0]},
+            "light": light(lo=(0.0, -1), hi=(1.0, 1.0)),
         },
         spp=1,
         integrator={"max_depth": -1},

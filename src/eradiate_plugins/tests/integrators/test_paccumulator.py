@@ -3,6 +3,7 @@ import mitsuba as mi
 import pytest
 
 from ..accumulators.utils import render_accumulator, render_accumulators
+from ..tools import rectangle
 
 
 def test_nullsensor(variant_scalar_rgb):
@@ -184,9 +185,8 @@ def test_accumulator_pbox_medium(variant_scalar_mono):
             accumulator,
             {
                 "light": {
-                    "type": "directionalpatch",
-                    "patch_min": pbox_min[:2] + pbox_max[2:],
-                    "patch_max": pbox_max,
+                    "type": "directionaltarget",
+                    "target": rectangle(pbox_min[:2], pbox_max[:2], pbox_max[2]),
                     "irradiance": 1.0,
                     "direction": [0, 0, -1],
                 },
@@ -233,7 +233,7 @@ def test_accumulator_pbox_medium(variant_scalar_mono):
 def test_pbox_canopy_only(variant_scalar_mono):
     """
     A box over the canopy only gives the results of a box over the whole
-    scene (scattering layer, tagged canopy, ground), with an oblique patch
+    scene (scattering layer, tagged canopy, ground), with an oblique target
     emitter above the box.
     """
     T = mi.ScalarTransform4f
@@ -242,8 +242,8 @@ def test_pbox_canopy_only(variant_scalar_mono):
     lo, hi = [-0.5, -0.5], [0.5, 0.5]
     leaf = {"type": "ref", "id": "leaf_bsdf"}
     objects = {
-        "light": {"type": "directionalpatch", "patch_min": lo + [1.05],
-                  "patch_max": hi + [1.05], "direction": d},
+        "light": {"type": "directionaltarget", "target": rectangle(lo, hi, 1.05),
+                  "direction": d},
         "ground": {"type": "rectangle", "bsdf": {"type": "diffuse", "reflectance": 0.3},
                    "to_world": T().scale(10)},
         # Laterally infinite for the paths: never left through its sides
@@ -292,8 +292,10 @@ def test_pbox_world_media(variant_scalar_mono):
     # Ground hit at x = 1.25, top of the slab at x = 2.92 (cell 3), then
     # z = 0.3 at x = 3.75 and z = 0.6 at x = 6.25.
     objects = {
-        "light": {"type": "directionalpatch", "patch_min": [-0.01, -0.01, 0.15],
-                  "patch_max": [0.01, 0.01, 0.15], "direction": [1, 0, -0.12]},
+        # Rays start inside the slab
+        "light": {"type": "directionaltarget", "ray_offset": 0.0,
+                  "target": rectangle([-0.01, -0.01], [0.01, 0.01], 0.15),
+                  "direction": [1, 0, -0.12]},
         "ground": {"type": "rectangle", "bsdf": {"type": "conductor"},
                    "to_world": T().scale(20)},
     }
@@ -324,8 +326,8 @@ def test_pbox_flights(variant_scalar_mono_double):
     d = [-dr.sin(th) * dr.cos(ph), -dr.sin(th) * dr.sin(ph), -dr.cos(th)]
     box = {"pbox_min": [-0.5, -0.5, -0.1], "pbox_max": [0.5, 0.5, 1.0]}
     objects = {
-        "light": {"type": "directionalpatch", "patch_min": [-0.5, -0.5, 1.05],
-                  "patch_max": [0.5, 0.5, 1.05], "direction": d},
+        "light": {"type": "directionaltarget",
+                  "target": rectangle([-0.5, -0.5], [0.5, 0.5], 1.05), "direction": d},
         "ground": {"type": "rectangle", "bsdf": {"type": "diffuse", "reflectance": 0.5},
                    "to_world": T().scale(10)},
         "layer": {"type": "cube", "bsdf": {"type": "null"},
@@ -545,9 +547,9 @@ def test_unnamed_tags(variants_all_rgb):
             "bsdf": {"type": "diffuse", "reflectance": 0.5, "id": "block_bsdf"},
         },
         "light": {
-            "type": "directionalpatch",
-            "patch_min": [-0.5, -0.5, 0.1],
-            "patch_max": [0.5, 0.5, 0.1],
+            "type": "directionaltarget",
+            "target": rectangle([-0.5, -0.5], [0.5, 0.5], 0.1),
+            "ray_offset": 0.0,  # rays start inside the box
             "direction": [0.2, 0.1, -1],
         },
     }
@@ -576,9 +578,9 @@ def test_lpe_depth(variants_all_rgb):
             "bsdf": {"type": "diffuse", "reflectance": 0.8},
         },
         "light": {
-            "type": "directionalpatch",
-            "patch_min": [-0.5, -0.5, 0.1],
-            "patch_max": [0.5, 0.5, 0.1],
+            "type": "directionaltarget",
+            "target": rectangle([-0.5, -0.5], [0.5, 0.5], 0.1),
+            "ray_offset": 0.0,  # rays start inside the box
             "direction": [0, 0, -1],
         },
     }

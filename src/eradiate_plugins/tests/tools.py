@@ -73,3 +73,10 @@ def sample_eval_pdf_bsdf(
     del idx
 
     return (bs, weight), eval, pdf
+
+def rectangle(lo, hi, z):
+    """Horizontal ``rectangle`` dict with corners ``lo`` and ``hi`` (x, y) at ``z``."""
+    T = mi.ScalarTransform4f
+    center = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, z]
+    half = [(hi[0] - lo[0]) / 2, (hi[1] - lo[1]) / 2, 1]
+    return {"type": "rectangle", "to_world": T().translate(center) @ T().scale(half)}

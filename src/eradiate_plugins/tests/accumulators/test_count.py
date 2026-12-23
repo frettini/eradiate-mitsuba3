@@ -2,15 +2,18 @@ import mitsuba as mi
 import drjit as dr
 import pytest
 
+from ..tools import rectangle
 from .utils import render_accumulator, render_accumulators
 
-LIGHT = {
-    "type": "directionalpatch",
-    "patch_min": [-0.5, -0.5, 1],
-    "patch_max": [0.5, 0.5, 1],
-    "irradiance": 1.0,
-    "direction": [0, 0, -1],
-}
+
+def light(lo=(-0.5, -0.5), hi=(0.5, 0.5), z=1, **kwargs):
+    return {
+        "type": "directionaltarget",
+        "target": rectangle(lo, hi, z),
+        "irradiance": 1.0,
+        "direction": [0, 0, -1],
+        **kwargs,
+    }
 
 
 def test_construct(variant_scalar_rgb):
@@ -33,7 +36,7 @@ def test_construct_bbox_pair(variant_scalar_rgb):
 def test_count(variant_scalar_rgb):
     res = render_accumulator(
         {"type": "count", "bbox_min": [-1] * 3, "bbox_max": [1] * 3},
-        {"surface": {"type": "rectangle"}, "light": LIGHT},
+        {"surface": {"type": "rectangle"}, "light": light()},
         spp=10,
     )
     assert dr.allclose(res, 1)
@@ -42,19 +45,18 @@ def test_count(variant_scalar_rgb):
 def test_count_scene_bbox(variant_scalar_rgb):
     # Without a bbox, the scene's is used
     res = render_accumulator(
-        {"type": "count"}, {"surface": {"type": "rectangle"}, "light": LIGHT}, spp=10
+        {"type": "count"}, {"surface": {"type": "rectangle"}, "light": light()}, spp=10
     )
     assert dr.allclose(res, 1)
 
 
 def test_count_bbox(variant_scalar_rgb):
-    light = {**LIGHT, "patch_min": [0, -0.5, 0.5], "patch_max": [0.5, 0.5, 0.5]}
     res = render_accumulators(
         {
             "out": {"type": "count", "bbox_min": [-0.5, -0.5, -0.5], "bbox_max": [0, 0.5, 0.5]},
             "in": {"type": "count", "bbox_min": [0, -0.5, -0.5], "bbox_max": [0.5, 0.5, 0.5]},
         },
-        {"surface": {"type": "rectangle"}, "light": light},
+        {"surface": {"type": "rectangle"}, "light": light((0, -0.5), (0.5, 0.5), 0.5)},
         spp=10,
     )
     assert dr.allclose(res["out"], 0)
@@ -75,7 +77,8 @@ def test_count_depth(variant_scalar_rgb):
             "bottom": {"type": "rectangle", "bsdf": {"type": "conductor"}},
             "top": {"type": "disk", "bsdf": {"type": "conductor"}, "flip_normals": True,
                     "to_world": mi.ScalarTransform4f().translate([0, 0, 0.5])},
-            "light": {**LIGHT, "patch_min": [-0.5, -0.5, 0.25], "patch_max": [0.5, 0.5, 0.25]},
+            # Rays start between the mirrors
+            "light": light(z=0.25, ray_offset=0.0),
         },
         spp=10,
         integrator={"max_depth": 5, "pbox_min": [-0.5, -0.5, -0.1], "pbox_max": [0.5, 0.5, 0.6]},
